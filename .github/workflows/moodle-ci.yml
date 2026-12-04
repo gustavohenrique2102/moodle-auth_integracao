@@ -175,7 +175,16 @@ jobs:
           report="$(find "$GITHUB_WORKSPACE" -name coverage.xml -not -path '*/node_modules/*' | head -n 1)"
           test -n "$report" || { echo "Relatório de cobertura não encontrado"; exit 1; }
           echo "COVERAGE_REPORT=$report" >> "$GITHUB_ENV"
-          python3 plugin/.github/scripts/check_coverage.py "$report" 80
+          python3 plugin/.github/scripts/check_coverage.py "$report" 80 "$GITHUB_WORKSPACE/coverage-badge.json"
+
+      - name: Upload coverage badge
+        if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-badge
+          path: ${{ github.workspace }}/coverage-badge.json
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Upload coverage report
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
@@ -203,3 +212,29 @@ jobs:
       - name: Mark cancelled jobs as failed.
         if: ${{ cancelled() }}
         run: exit 1
+
+  coverage-badge:
+    name: Publicar selo de cobertura
+    runs-on: ubuntu-24.04
+    needs: test
+    # The badge is cosmetic: a failure here must not turn the test badge red.
+    continue-on-error: true
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'gustavohenrique2102/moodle-auth_integracao' }}
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish the measured coverage to the badges branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          gh run download "$RUN_ID" --repo "$REPOSITORY" --name coverage-badge --dir badge
+          cd badge
+          git init -q
+          git checkout -q --orphan badges
+          git add coverage-badge.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Update coverage badge"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" badges

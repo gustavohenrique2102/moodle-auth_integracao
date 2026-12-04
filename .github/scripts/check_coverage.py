@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Fail when line coverage of the plugin classes is below a threshold.
 
-Usage: check_coverage.py CLOVER_XML [MINIMUM_PERCENT]
+Usage: check_coverage.py CLOVER_XML [MINIMUM_PERCENT] [BADGE_JSON]
+
+When BADGE_JSON is given, also write a shields.io endpoint file with the measured percentage.
 """
+import json
 import sys
 import xml.etree.ElementTree as ET
 
@@ -25,6 +28,10 @@ def main() -> int:
         return 1
     percent = 100.0 * covered / total
     print(f'Line coverage of classes/: {covered}/{total} = {percent:.1f}% (minimum {minimum:.1f}%)')
+    if len(sys.argv) > 3:
+        color = 'brightgreen' if percent >= 90 else 'green' if percent >= minimum else 'red'
+        with open(sys.argv[3], 'w', encoding='utf-8') as badge:
+            json.dump({'schemaVersion': 1, 'label': 'cobertura', 'message': f'{percent:.0f}%', 'color': color}, badge)
     return 0 if percent >= minimum else 1
 
 

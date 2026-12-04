@@ -5,7 +5,8 @@
 [![Moodle 5.0–5.3](https://img.shields.io/badge/Moodle-5.0%E2%80%935.3-f98012?logo=moodle&logoColor=white)](#requisitos)
 [![PHP 8.2–8.4](https://img.shields.io/badge/PHP-8.2%E2%80%938.4-777bb4?logo=php&logoColor=white)](#requisitos)
 [![Bancos testados](https://img.shields.io/badge/testado%20em-PostgreSQL%20%7C%20MariaDB-336791)](.github/workflows/moodle-ci.yml)
-[![Cobertura mínima](https://img.shields.io/badge/cobertura-%E2%89%A5%2080%25%20%28exigida%20no%20CI%29-brightgreen)](.github/workflows/moodle-ci.yml)
+[![Cobertura](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgustavohenrique2102%2Fmoodle-auth_integracao%2Fbadges%2Fcoverage-badge.json)](.github/workflows/moodle-ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gustavohenrique2102/moodle-auth_integracao/badge)](https://scorecard.dev/viewer/?uri=github.com/gustavohenrique2102/moodle-auth_integracao)
 [![Licença GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue)](LICENSE)
 
 **Versão 0.3.0 RC** · [English](integracao/README.en.md)
