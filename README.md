@@ -1,6 +1,14 @@
 # Integração Institucional para Moodle (`auth_integracao`)
 
-**Versão 0.3.0 RC · Moodle 5.0 a 5.3 · GPL v3** · [English](integracao/README.en.md)
+[![Moodle Plugin CI](https://github.com/gustavohenrique2102/moodle-auth_integracao/actions/workflows/moodle-ci.yml/badge.svg?branch=main)](https://github.com/gustavohenrique2102/moodle-auth_integracao/actions/workflows/moodle-ci.yml)
+[![Release](https://img.shields.io/github/v/release/gustavohenrique2102/moodle-auth_integracao?include_prereleases&label=release)](https://github.com/gustavohenrique2102/moodle-auth_integracao/releases)
+[![Moodle 5.0–5.3](https://img.shields.io/badge/Moodle-5.0%E2%80%935.3-f98012?logo=moodle&logoColor=white)](#requisitos)
+[![PHP 8.2–8.4](https://img.shields.io/badge/PHP-8.2%E2%80%938.4-777bb4?logo=php&logoColor=white)](#requisitos)
+[![Bancos testados](https://img.shields.io/badge/testado%20em-PostgreSQL%20%7C%20MariaDB-336791)](.github/workflows/moodle-ci.yml)
+[![Cobertura mínima](https://img.shields.io/badge/cobertura-%E2%89%A5%2080%25%20(exigida%20no%20CI)-brightgreen)](.github/workflows/moodle-ci.yml)
+[![Licença GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue)](LICENSE)
+
+**Versão 0.3.0 RC** · [English](integracao/README.en.md)
 
 Plugin de autenticação que permite a uma pessoa entrar em um Moodle parceiro **com a conta que ela já tem no Moodle da própria instituição**, sem criar nova senha e sem que a senha saia da instituição de origem.
 
