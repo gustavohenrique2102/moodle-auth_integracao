@@ -1,0 +1,205 @@
+name: Moodle Plugin CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Gerar ZIP instalável do plugin
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Empacotar e validar o ZIP
+        env:
+          PLUGIN_ZIP: auth_integracao.zip
+        run: |
+          zip -qr "$PLUGIN_ZIP" integracao -x 'integracao/tests/*'
+          unzip -tq "$PLUGIN_ZIP"
+          unzip -p "$PLUGIN_ZIP" integracao/version.php >/dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moodle-auth-integracao
+          path: auth_integracao.zip
+          if-no-files-found: error
+
+  source:
+    name: Verificar código do plugin
+    runs-on: ubuntu-24.04
+    outputs:
+      present: ${{ steps.plugin.outputs.present }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Localizar o componente Moodle
+        id: plugin
+        run: |
+          if [[ -f integracao/version.php ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::A suíte Moodle começará quando integracao/version.php entrar no repositório."
+          fi
+
+  test:
+    name: Moodle ${{ matrix.moodle }} / PHP ${{ matrix.php }} / ${{ matrix.database }}
+    needs: source
+    if: needs.source.outputs.present == 'true'
+    runs-on: ubuntu-24.04
+
+    services:
+      postgres:
+        image: ${{ matrix.database == 'pgsql' && 'postgres:17' || '' }}
+        env:
+          POSTGRES_USER: 'postgres'
+          POSTGRES_HOST_AUTH_METHOD: 'trust'
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 3
+
+      mariadb:
+        image: ${{ matrix.database == 'mariadb' && 'mariadb:11.4' || '' }}
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MYSQL_CHARACTER_SET_SERVER: "utf8mb4"
+          MYSQL_COLLATION_SERVER: "utf8mb4_unicode_ci"
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval 10s --health-timeout 5s --health-retries 3
+
+    strategy:
+      fail-fast: false
+      matrix:
+        moodle: ['5.2']
+        php: ['8.3', '8.4']
+        moodle-branch: ['MOODLE_502_STABLE']
+        database: [pgsql, mariadb]
+        include:
+          - moodle: '5.0'
+            php: '8.2'
+            moodle-branch: MOODLE_500_STABLE
+            database: pgsql
+          - moodle: '5.1'
+            php: '8.2'
+            moodle-branch: MOODLE_501_STABLE
+            database: pgsql
+          - moodle: '5.3'
+            php: '8.4'
+            moodle-branch: MOODLE_503_STABLE
+            database: pgsql
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: plugin
+          persist-credentials: false
+
+      - name: Setup PHP ${{ matrix.php }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, exif, gd, intl, mbstring, mysqli, opcache, pgsql, soap, sodium, zip
+          ini-values: max_input_vars=5000, opcache.enable_cli=1, opcache.jit=disable
+          coverage: ${{ matrix.moodle == '5.2' && matrix.php == '8.4' && matrix.database == 'pgsql' && 'pcov' || 'none' }}
+
+      - name: Initialise moodle-plugin-ci
+        run: |
+          composer create-project -n --no-dev --prefer-dist moodlehq/moodle-plugin-ci ci 4.5.13
+          echo "$PWD/ci/bin" >> "$GITHUB_PATH"
+          echo "$PWD/ci/vendor/bin" >> "$GITHUB_PATH"
+          sudo locale-gen en_AU.UTF-8
+          echo "NVM_DIR=$HOME/.nvm" >> "$GITHUB_ENV"
+
+      - name: Install Moodle and the plugin
+        id: install
+        run: moodle-plugin-ci install --plugin ./plugin/integracao --db-host=127.0.0.1
+        env:
+          DB: ${{ matrix.database }}
+          MOODLE_BRANCH: ${{ matrix.moodle-branch }}
+
+      - name: PHP Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phplint
+
+      - name: PHP Mess Detector
+        continue-on-error: true # This step will show errors but will not fail
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phpmd
+
+      - name: Moodle Code Checker
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phpcs --max-warnings 0
+
+      - name: Moodle PHPDoc Checker
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phpdoc --max-warnings 0
+
+      - name: Validating
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci validate
+
+      - name: Check upgrade savepoints
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci savepoints
+
+      - name: Mustache Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci mustache
+
+      - name: Grunt
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci grunt --max-lint-warnings 0
+
+      - name: PHPUnit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && !(matrix.moodle == '5.2' && matrix.php == '8.4' && matrix.database == 'pgsql') }}
+        run: moodle-plugin-ci phpunit --fail-on-warning
+
+      - name: PHPUnit tests with coverage
+        id: coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.moodle == '5.2' && matrix.php == '8.4' && matrix.database == 'pgsql' }}
+        run: moodle-plugin-ci phpunit --fail-on-warning --coverage-text --coverage-clover
+
+      - name: Check coverage threshold
+        if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
+        run: |
+          report="$(find "$GITHUB_WORKSPACE" -name coverage.xml -not -path '*/node_modules/*' | head -n 1)"
+          test -n "$report" || { echo "Relatório de cobertura não encontrado"; exit 1; }
+          echo "COVERAGE_REPORT=$report" >> "$GITHUB_ENV"
+          python3 plugin/.github/scripts/check_coverage.py "$report" 80
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: ${{ env.COVERAGE_REPORT }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Behat features
+        id: behat
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci behat --profile chrome --scss-deprecations
+
+      - name: Upload Behat Faildump
+        if: ${{ failure() && steps.behat.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Behat Faildump (${{ join(matrix.*, ', ') }})
+          path: ${{ github.workspace }}/moodledata/behat_dump
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Mark cancelled jobs as failed.
+        if: ${{ cancelled() }}
+        run: exit 1
