@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Tests for institutional partner sign-in, CPF formatting, pilot ID preservation, affiliation updates and local completion.
+ * Tests for institutional partner sign-in, CPF formatting, legacy ID preservation, affiliation updates and local completion.
  *
  * @package    auth_integracao
  * @copyright  2026 Gustavo Soares
@@ -33,7 +33,7 @@ use auth_integracao\local\field_catalogue;
 use auth_integracao\local\partner_login;
 
 /**
- * Verify account provisioning, pilot ID preservation, CPF check-digits & formatting, affiliation sync and local completion.
+ * Verify account provisioning, legacy ID preservation, CPF check-digits & formatting, affiliation sync and local completion.
  *
  * @package    auth_integracao
  * @copyright  2026 Gustavo Soares
@@ -242,13 +242,13 @@ final class partner_login_test extends \advanced_testcase {
     }
 
     /**
-     * Accounts created during the initial Mobile pilot preserve their exact Moodle user ID and upgrade unformatted CPF.
+     * Accounts created by earlier versions preserve their exact Moodle user ID and upgrade unformatted CPF.
      */
-    public function test_preserves_pilot_user_id_and_migrates_legacy_username(): void {
+    public function test_preserves_legacy_user_id_and_migrates_legacy_username(): void {
         global $DB;
 
         $key = hash('sha256', $this->partnerid . ':https://origin.example.test:partneruser');
-        $pilotuser = $this->getDataGenerator()->create_user([
+        $legacyuser = $this->getDataGenerator()->create_user([
             'auth' => 'integracao',
             'username' => 'partner_' . $key,
             'email' => 'first@example.test',
@@ -257,7 +257,7 @@ final class partner_login_test extends \advanced_testcase {
 
         $user = partner_login::accept_authorization($this->partnerid, $this->origin_response());
 
-        $this->assertSame($pilotuser->id, $user->id);
+        $this->assertSame($legacyuser->id, $user->id);
         $this->assertSame('first@example.test', $user->username);
         $cpffieldid = (int) $DB->get_field('user_info_field', 'id', ['shortname' => 'cpf']);
         $this->assertSame('529.982.247-25', $DB->get_field('user_info_data', 'data', [

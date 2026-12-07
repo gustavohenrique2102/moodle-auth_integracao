@@ -136,6 +136,7 @@ A origem envia apenas a **interseção** entre o que ela publica e o que o desti
 
 ## Mais documentação
 
+- [Roteiro de homologação (checklist de testes)](docs/HOMOLOGACAO.md)
 - [Arquitetura e fluxo técnico](docs/ARCHITECTURE.md)
 - [Política de segurança e relato de vulnerabilidades](docs/SECURITY.md)
 - [Histórico de versões](integracao/CHANGELOG.md)

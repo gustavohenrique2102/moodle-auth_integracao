@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Validate a partner login, preserve pilot account IDs, handle CPF formatting and local completion.
+ * Validate a partner login, preserve the IDs of accounts from earlier versions, handle CPF formatting and local completion.
  *
  * @package    auth_integracao
  * @copyright  2026 Gustavo Soares
@@ -431,7 +431,7 @@ class partner_login {
     }
 
     /**
-     * Create an account or refresh an account previously created by this plugin, preserving pilot account IDs.
+     * Create an account or refresh an account previously created by this plugin, preserving its user ID.
      *
      * @param \stdClass $account Desired local username and new profile.
      * @param string $originkey Stable hash identifying the verified partner account.

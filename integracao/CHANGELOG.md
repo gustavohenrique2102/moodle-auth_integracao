@@ -70,7 +70,7 @@ A revogação na origem bloqueia novas autorizações e reduz a credencial anter
 - Adiciona a função REST nativa `auth_integracao_authenticate` na origem, exigindo participação nas coortes elegíveis configuradas pela parceria antes de ler ou retornar CPF, e-mail, nome ou vínculo.
 - Protege a conta técnica restrita contra bloqueios de política do site (`policyagreed = 1`) e campos de perfil obrigatórios em chamadas REST não interativas, reaproveitando o papel técnico em reinstalações.
 - Unifica na navegação de **Plataformas parceiras** as abas *Geral*, *Pareamento, catálogo e equivalências* e *Testar conexão*, além de exclusão protegida quando não há usuários vinculados.
-- Valida os dígitos verificadores do CPF, formata o CPF conforme a capacidade do campo local (`000.000.000-00`), preserva o ID local das contas criadas no piloto e permite coleta local no primeiro acesso quando a origem não coleta CPF ou vínculo.
+- Valida os dígitos verificadores do CPF, formata o CPF conforme a capacidade do campo local (`000.000.000-00`), preserva o ID local das contas criadas por versões anteriores e permite coleta local no primeiro acesso quando a origem não coleta CPF ou vínculo.
 - Sincroniza suspensões e reativações originadas na plataforma parceira sem sobrescrever suspensões manuais aplicadas por administradores locais.
 - Adiciona limpeza completa na desinstalação (`db/uninstall.php`) e amplia a cobertura da Privacy API e dos testes automatizados PHPUnit e Behat.
 
