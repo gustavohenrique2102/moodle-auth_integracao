@@ -1,4 +1,4 @@
-# Integração Institucional para Moodle (`auth_integracao`)
+# Plataformas parceiras para Moodle (`auth_integracao`)
 
 [![Moodle Plugin CI](https://github.com/gustavohenrique2102/moodle-auth_integracao/actions/workflows/moodle-ci.yml/badge.svg?branch=main)](https://github.com/gustavohenrique2102/moodle-auth_integracao/actions/workflows/moodle-ci.yml)
 [![Release](https://img.shields.io/github/v/release/gustavohenrique2102/moodle-auth_integracao?include_prereleases&label=release)](https://github.com/gustavohenrique2102/moodle-auth_integracao/releases)

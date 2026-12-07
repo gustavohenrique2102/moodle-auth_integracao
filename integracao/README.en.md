@@ -1,4 +1,4 @@
-# Institutional Integration for Moodle (`auth_integracao`)
+# Partner platforms for Moodle (`auth_integracao`)
 
 **Version 0.3.0 RC · Moodle 5.0 to 5.3 · GPL v3**
 

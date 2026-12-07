@@ -1,4 +1,4 @@
-# Integração Institucional para Moodle
+# Plataformas parceiras para Moodle (`auth_integracao`)
 
 **Status — RC (0.3.0)**
 
