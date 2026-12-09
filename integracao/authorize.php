@@ -35,14 +35,13 @@ $PAGE->set_cacheable(false);
 header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: frame-ancestors 'none'", false);
 
-// The request outlives the sign-in only if the user actually reached this page.
-authorization::open($request);
-
 // Allow Moodle's normal authentication, policy and MFA checks to establish the user session.
 require_login(null, false);
 if (\core\session\manager::is_loggedinas()) {
     throw new moodle_exception('authorizeineligible', 'auth_integracao');
 }
+// Extend only a pending, unapproved request after the native login checks.
+authorization::open($request);
 if (data_submitted()) {
     require_sesskey();
     $intent = required_param('intent', PARAM_ALPHA);

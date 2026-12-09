@@ -52,50 +52,6 @@
     }
 }
 
-@media (max-width: 767.98px) {
-    .auth-integracao-stack,
-    .auth-integracao-stack tbody,
-    .auth-integracao-stack tr,
-    .auth-integracao-stack td {
-        display: block;
-        min-width: 0;
-        width: 100%;
-    }
-
-    .auth-integracao-stack thead {
-        display: none;
-    }
-
-    .generaltable.auth-integracao-stack tr {
-        border: 1px solid var(--bs-border-color, #dee2e6);
-        border-radius: 0.5rem;
-        margin-bottom: 0.75rem;
-        padding: 0.5rem 0.75rem;
-    }
-
-    .generaltable.auth-integracao-stack td,
-    .generaltable.auth-integracao-stack th {
-        border: 0;
-        padding: 0.25rem 0;
-    }
-
-    .auth-integracao-stack td.auth-integracao-empty {
-        display: none;
-    }
-
-    .auth-integracao-stack td[data-label]::before {
-        color: var(--bs-secondary-color, #6c757d);
-        content: attr(data-label);
-        display: block;
-        font-size: 0.8rem;
-        font-weight: 600;
-    }
-
-    .auth-integracao-stack td:first-child::before {
-        display: none;
-    }
-}
-
 .auth-integracao-mapping .form-select,
 .auth-integracao-mapping .form-control {
     min-width: 10rem;

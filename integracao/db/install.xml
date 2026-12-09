@@ -48,6 +48,7 @@
       <INDEXES>
         <INDEX NAME="userpartner" UNIQUE="true" FIELDS="userid, partnerid"/>
         <INDEX NAME="originkey" UNIQUE="true" FIELDS="originkey"/>
+        <INDEX NAME="partner_statuschecked" UNIQUE="false" FIELDS="partnerid, statuschecked, id"/>
       </INDEXES>
     </TABLE>
     <TABLE NAME="auth_integracao_connection" COMMENT="Institutional configuration and credentials per partner">
@@ -128,6 +129,7 @@
         <FIELD NAME="valueproof" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="pending" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="notified" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="nextattempt" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
       </FIELDS>
       <KEYS>
@@ -138,6 +140,7 @@
       <INDEXES>
         <INDEX NAME="userfield" UNIQUE="true" FIELDS="userid, fieldid"/>
         <INDEX NAME="partnerfield" UNIQUE="false" FIELDS="partnerid, fieldid"/>
+        <INDEX NAME="pending_due" UNIQUE="false" FIELDS="pending, notified, nextattempt, id"/>
       </INDEXES>
     </TABLE>
     <TABLE NAME="auth_integracao_identindex" COMMENT="Hashes of personal identifiers held in local profile fields, used to refuse duplicates">

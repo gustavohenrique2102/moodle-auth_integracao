@@ -439,24 +439,6 @@ class renderer extends plugin_renderer_base {
     }
 
     /**
-     * Labels every cell with its column heading, so the table can stack on narrow screens.
-     *
-     * @param html_table $table Table whose rows are plain strings.
-     */
-    protected static function label_cells(html_table $table): void {
-        foreach ($table->data as $r => $row) {
-            foreach ($row as $c => $content) {
-                $cell = $content instanceof \html_table_cell ? $content : new \html_table_cell($content);
-                $cell->attributes['data-label'] = $table->head[$c] ?? '';
-                if ($cell->text === html_writer::span('—', 'text-muted')) {
-                    $cell->attributes['class'] = 'auth-integracao-empty';
-                }
-                $table->data[$r][$c] = $cell;
-            }
-        }
-    }
-
-    /**
      * Renders a compact select used inside the mapping table.
      *
      * @param string $name Field name.
@@ -501,7 +483,7 @@ class renderer extends plugin_renderer_base {
         $table = new html_table();
         $table->caption = get_string('profilemapping', 'auth_integracao');
         $table->captionhide = true;
-        $table->attributes['class'] = 'generaltable auth-integracao-mapping auth-integracao-stack';
+        $table->attributes['class'] = 'generaltable auth-integracao-mapping';
         $table->head = [
             get_string('mappingcolumnlocal', 'auth_integracao'),
             get_string('mappingcolumnsource', 'auth_integracao'),
@@ -665,7 +647,6 @@ class renderer extends plugin_renderer_base {
             ];
         }
 
-        self::label_cells($table);
         $o .= $this->begin_form('mapping');
         $o .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'catalogue', 'value' => $revision]);
         $o .= html_writer::div(html_writer::table($table), 'table-responsive mb-3', [

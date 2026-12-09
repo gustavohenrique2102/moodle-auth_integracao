@@ -330,3 +330,6 @@ $string['testpartner'] = 'Test connection';
 $string['testpartnerintro'] = 'Checks whether this Moodle can read the partner catalogue. It uses no user credentials '
     . 'and leaves the saved catalogue and accounts unchanged.';
 $string['tokenlifetimerange'] = 'Enter a number of days from 60 to {$a}, or -1 for credentials that never expire.';
+
+$string['localaccountsigninagain'] = 'Sign in again to your existing account, then restart institutional sign-in to confirm the link.';
+$string['servicerolename'] = 'Institutional REST account';

@@ -39,7 +39,7 @@ class authorization {
     private const MAX_PENDING_PER_INTEGRATION = 100;
 
     /** @var int Seconds an unopened request stays pending, so abandoned starts free their slot quickly. */
-    private const UNOPENED_TTL = 2 * MINSECS;
+    private const UNOPENED_TTL = 10 * MINSECS;
 
     /** @var int Seconds a request stays valid once its authorization page was opened. */
     private const OPENED_TTL = 10 * MINSECS;
@@ -118,7 +118,7 @@ class authorization {
     }
 
     /**
-     * Extend a pending request when its authorization page is first reached, before the user signs in.
+     * Extend a pending request once the authenticated user reaches the authorization page.
      *
      * Only the first visit extends the request, so repeated visits cannot hold a slot open. Silent for unknown,
      * expired or already approved requests: the page itself reports those.
@@ -128,15 +128,16 @@ class authorization {
     public static function open(string $request): void {
         global $DB;
 
-        $now = time();
-        $grant = $DB->get_record(self::TABLE, ['requesthash' => hash('sha256', $request)], 'id, expiresat, userid, openedat');
-        if ($grant && empty($grant->userid) && empty($grant->openedat) && (int) $grant->expiresat > $now) {
-            $DB->update_record(self::TABLE, (object) [
-                'id' => $grant->id,
-                'openedat' => $now,
-                'expiresat' => $now + self::OPENED_TTL,
-            ]);
+        if (!self::is_secret($request)) {
+            return;
         }
+        $now = time();
+        $DB->execute(
+            'UPDATE {' . self::TABLE . '}
+                SET openedat = :opened, expiresat = :expires
+              WHERE requesthash = :hash AND openedat IS NULL AND userid IS NULL AND expiresat > :now',
+            ['opened' => $now, 'expires' => $now + self::OPENED_TTL, 'hash' => hash('sha256', $request), 'now' => $now],
+        );
     }
 
     /**
@@ -329,6 +330,40 @@ class authorization {
             static function ($partner, $publication, $tokenid, $withdrawn) use ($serviceuserid, $proof): array {
                 $userid = self::verified_status_user($proof, (int) $partner->id, $serviceuserid, $tokenid);
                 return ['status' => $withdrawn ? 'revoked' : self::eligibility($userid, $publication)];
+            },
+        );
+    }
+
+    /**
+     * Resolve a bounded batch using one exact credential check.
+     *
+     * @param int $serviceuserid Authenticated technical account.
+     * @param string $token Credential presented through REST.
+     * @param string[] $proofs Previously issued proofs, in request order.
+     * @return string[] Identity-free statuses in request order.
+     */
+    public static function batch_status_by_token(int $serviceuserid, string $token, array $proofs): array {
+        if (!$proofs || count($proofs) > 50) {
+            throw new \moodle_exception('connectiondenied', 'auth_integracao');
+        }
+        return credentials::with_status_service(
+            $serviceuserid,
+            $token,
+            static function ($partner, $publication, $tokenid, $withdrawn) use ($serviceuserid, $proofs): array {
+                $statuses = [];
+                foreach ($proofs as $proof) {
+                    try {
+                        $userid = self::verified_status_user($proof, (int) $partner->id, $serviceuserid, $tokenid);
+                    } catch (\moodle_exception $error) {
+                        if ($error->errorcode !== 'connectiondenied' || $error->module !== 'auth_integracao') {
+                            throw $error;
+                        }
+                        $statuses[] = 'unverified';
+                        continue;
+                    }
+                    $statuses[] = $withdrawn ? 'revoked' : self::eligibility($userid, $publication);
+                }
+                return $statuses;
             },
         );
     }

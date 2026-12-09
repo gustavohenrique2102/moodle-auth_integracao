@@ -135,7 +135,8 @@ final class tasks_test extends \advanced_testcase {
         $this->expectOutputRegex('/./');
         (new check_active_sessions())->execute();
         $checked = $DB->get_records_menu('auth_integracao_identity', null, 'id', 'id, statuschecked');
-        $this->assertSame(1, count(array_filter($checked)));
+        $this->assertSame(0, count(array_filter($checked)));
+        $this->assertGreaterThan(time(), (int) get_config('auth_integracao', 'statusretry_' . $partnerid));
         $this->assertSame(1, \auth_integracao\local\health::failures($partnerid));
     }
 

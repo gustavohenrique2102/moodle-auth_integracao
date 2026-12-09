@@ -162,6 +162,9 @@ final class account_resolver {
                 // Origin does not collect CPF, reuse the verified CPF already stored on the local account.
                 $cpf = $normalisedstoredcpf;
             }
+            if ($legacyaccount && in_array($user->auth, ['manual', 'email'], true)) {
+                $conversion = true;
+            }
             if (
                 ($user->auth !== 'integracao' && !$conversion)
                 || is_siteadmin($user)
@@ -175,6 +178,11 @@ final class account_resolver {
                 }
                 throw new \moodle_exception('accountreview', 'auth_integracao');
             }
+        }
+
+        if ($legacyaccount && (int) $user->id !== $confirmeduserid) {
+            $pending = ['candidateid' => (int) $user->id, 'conversion' => $conversion];
+            throw new \moodle_exception('localaccountconfirmationrequired', 'auth_integracao');
         }
 
         return (object) compact(

@@ -74,6 +74,10 @@ final class upgrade_test extends \advanced_testcase {
             $legacyfk = new \xmldb_key('userid', XMLDB_KEY_FOREIGN_UNIQUE, ['userid'], 'user', ['id']);
             $dbman->add_key($identitytable, $legacyfk);
 
+            $statusindex = new \xmldb_index('partner_statuschecked', XMLDB_INDEX_NOTUNIQUE, ['partnerid', 'statuschecked', 'id']);
+            if ($dbman->index_exists($identitytable, $statusindex)) {
+                $dbman->drop_index($identitytable, $statusindex);
+            }
             foreach (['statuschecked', 'statusproof'] as $fieldname) {
                 $field = new \xmldb_field($fieldname);
                 if ($dbman->field_exists($identitytable, $field)) {

@@ -27,7 +27,7 @@ namespace auth_integracao\local;
 /**
  * Keep a hash of each user's canonical identifier so duplicates are found by key lookup, not by scanning users.
  *
- * Only a salted-by-field SHA-256 of the canonical value is stored, never the identifier itself.
+ * Store a keyed digest of the canonical value.
  *
  * @package    auth_integracao
  * @copyright  2026 Gustavo Soares
@@ -45,7 +45,19 @@ final class identifier_index {
      * @return string
      */
     public static function hash(int $fieldid, string $canonical): string {
-        return hash('sha256', 'auth_integracao:identifier:v1:' . $fieldid . ':' . $canonical);
+        static $key = null;
+        if ($key === null) {
+            // Let Core initialise its key using the site's configured key-generation policy.
+            if (!\core\encryption::key_exists()) {
+                \core\encryption::encrypt('auth_integracao');
+            }
+            $sitekey = file_get_contents(\core\encryption::get_key_file());
+            if ($sitekey === false || strlen($sitekey) !== SODIUM_CRYPTO_SECRETBOX_KEYBYTES) {
+                throw new \moodle_exception('encryption_nokey', 'error');
+            }
+            $key = hash_hmac('sha256', 'auth_integracao:identifier:v2', $sitekey, true);
+        }
+        return hash_hmac('sha256', "$fieldid:$canonical", $key);
     }
 
     /**
@@ -169,11 +181,15 @@ final class identifier_index {
         global $DB;
 
         $fields = [];
-        foreach ($DB->get_records_select('auth_integracao_partner', 'targetcpf IS NOT NULL', [], 'id') as $partner) {
-            $fieldid = $DB->get_field('user_info_field', 'id', ['shortname' => $partner->targetcpf, 'datatype' => 'text']);
-            if ($fieldid && !isset($fields[(int) $fieldid])) {
-                $fields[(int) $fieldid] = partner_login::identifier_type($partner);
-            }
+        $partners = $DB->get_records_sql(
+            'SELECT p.*, f.id AS fieldid
+               FROM {auth_integracao_partner} p
+               JOIN {user_info_field} f ON f.shortname = p.targetcpf AND f.datatype = :type
+           ORDER BY p.id',
+            ['type' => 'text'],
+        );
+        foreach ($partners as $partner) {
+            $fields[(int) $partner->fieldid] ??= partner_login::identifier_type($partner);
         }
         return $fields;
     }

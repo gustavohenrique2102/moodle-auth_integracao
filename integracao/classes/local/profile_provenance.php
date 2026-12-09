@@ -70,6 +70,7 @@ final class profile_provenance {
                 'valueproof' => $value['valueproof'],
                 'pending' => 0,
                 'notified' => 0,
+                'nextattempt' => 0,
                 'timemodified' => time(),
             ]);
             $id = $DB->get_field(self::TABLE, 'id', $conditions);
@@ -101,10 +102,10 @@ final class profile_provenance {
         $params = ['partnerid' => $partnerid, 'fieldid' => $fieldid, 'method' => 'default', 'time' => time()];
         $where = 'partnerid = :partnerid AND fieldid = :fieldid AND method = :method';
         if ($after === 'declare' && $before === 'default') {
-            $DB->execute('UPDATE {' . self::TABLE . "} SET pending = 1, notified = 0, timemodified = :time WHERE $where", $params);
+            $DB->execute('UPDATE {' . self::TABLE . "} SET pending = 1, notified = 0, nextattempt = 0, timemodified = :time WHERE $where", $params);
         } else if ($after !== 'declare') {
             $DB->execute(
-                'UPDATE {' . self::TABLE . "} SET pending = 0, notified = 0, timemodified = :time WHERE $where AND pending = 1",
+                'UPDATE {' . self::TABLE . "} SET pending = 0, notified = 0, nextattempt = 0, timemodified = :time WHERE $where AND pending = 1",
                 $params,
             );
         }

@@ -24,6 +24,7 @@
 
 namespace auth_integracao\task;
 
+use auth_integracao\local\connection;
 use auth_integracao\local\health;
 use auth_integracao\local\integration_sessions;
 use auth_integracao\local\institutional_client;
@@ -36,9 +37,6 @@ use auth_integracao\local\institutional_client;
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class check_active_sessions extends \core\task\scheduled_task {
-    /** @var int Identities verified per run; the task runs every minute. */
-    private const BATCH = 50;
-
     /** @var int Seconds one run may spend on remote checks. */
     private const TIME_BUDGET = 60;
 
@@ -57,52 +55,88 @@ class check_active_sessions extends \core\task\scheduled_task {
     public function execute(): void {
         global $DB;
         $now = time();
-        $identities = $DB->get_records_sql(
-            'SELECT i.id, i.partnerid, i.statusproof, c.remotetoken
-               FROM {auth_integracao_identity} i
-               JOIN {auth_integracao_partner} p ON p.id = i.partnerid
-               JOIN {auth_integracao_connection} c ON c.partnerid = i.partnerid
+        $partners = $DB->get_records_sql(
+            'SELECT p.id, p.baseurl, c.remotetoken, due.oldest
+               FROM {auth_integracao_partner} p
+               JOIN {auth_integracao_connection} c ON c.partnerid = p.id
+               JOIN (
+                   SELECT i.partnerid, MIN(i.statuschecked) AS oldest
+                     FROM {auth_integracao_identity} i
+                    WHERE i.statusproof IS NOT NULL AND i.statuschecked <= :due
+                      AND EXISTS (SELECT 1 FROM {auth_integracao_session} s WHERE s.identityid = i.id)
+                 GROUP BY i.partnerid
+               ) due ON due.partnerid = p.id
               WHERE p.canquery = 1 AND c.profileenabled = 1 AND c.remotetoken IS NOT NULL
-                AND i.statusproof IS NOT NULL AND i.statuschecked <= :due
-                AND EXISTS (SELECT 1 FROM {auth_integracao_session} s WHERE s.identityid = i.id)
-           ORDER BY i.statuschecked, i.id',
+           ORDER BY due.oldest, p.id',
             ['due' => $now - 5 * MINSECS],
-            0,
-            self::BATCH,
         );
         $client = new institutional_client();
-        $unreachable = [];
-        foreach ($identities as $identity) {
-            // A slow origin must not hold the cron: stop after the time budget and retry the rest next run.
+        foreach ($partners as $partner) {
             if (time() - $now >= self::TIME_BUDGET) {
                 break;
             }
-            $id = (int) $identity->id;
-            // After a failure, leave the other identities of that origin for the next run.
-            if (isset($unreachable[(int) $identity->partnerid]) || !integration_sessions::has_active($id)) {
+            $partnerid = (int) $partner->id;
+            $retrykey = 'statusretry_' . $partnerid;
+            if ((int) get_config('auth_integracao', $retrykey) > time()) {
                 continue;
             }
-            $partner = $DB->get_record('auth_integracao_partner', ['id' => $identity->partnerid]);
-            if (!$partner) {
-                continue;
-            }
-            $DB->set_field('auth_integracao_identity', 'statuschecked', $now, ['id' => $id]);
-            try {
-                $status = $client->check_status(
-                    $partner,
-                    $identity->remotetoken,
-                    \core\encryption::decrypt($identity->statusproof),
-                );
-                health::record((int) $partner->id, true);
-                if ($status === 'revoked') {
-                    \auth_integracao\local\connection::disconnect((int) $partner->id, $identity->remotetoken);
-                } else {
-                    integration_sessions::apply_status($id, $identity->statusproof, $identity->remotetoken, $status);
+            $identities = $DB->get_records_sql(
+                'SELECT i.id, i.statusproof
+                   FROM {auth_integracao_identity} i
+                  WHERE i.partnerid = :partnerid AND i.statusproof IS NOT NULL AND i.statuschecked <= :due
+                    AND EXISTS (SELECT 1 FROM {auth_integracao_session} s WHERE s.identityid = i.id)
+               ORDER BY i.statuschecked, i.id',
+                ['partnerid' => $partnerid, 'due' => $now - 5 * MINSECS],
+                0,
+                250,
+            );
+            foreach (array_chunk($identities, 50) as $chunk) {
+                if (time() - $now >= self::TIME_BUDGET) {
+                    break 2;
                 }
-            } catch (\moodle_exception $error) {
-                $unreachable[(int) $partner->id] = true;
-                health::record((int) $partner->id, false);
-                mtrace(get_string('taskcheckstatusunavailable', 'auth_integracao'));
+                $active = [];
+                $proofs = [];
+                foreach ($chunk as $identity) {
+                    if (!integration_sessions::has_active((int) $identity->id)) {
+                        continue;
+                    }
+                    try {
+                        $proofs[] = \core\encryption::decrypt($identity->statusproof);
+                        $active[] = $identity;
+                    } catch (\moodle_exception $error) {
+                        $DB->set_field('auth_integracao_identity', 'statuschecked', $now, ['id' => $identity->id]);
+                        mtrace(get_string('taskcheckstatusunavailable', 'auth_integracao'));
+                    }
+                }
+                if (!$proofs) {
+                    continue;
+                }
+                try {
+                    $statuses = $client->check_status_batch($partner, $partner->remotetoken, $proofs);
+                    health::record($partnerid, true);
+                    foreach ($statuses as $offset => $status) {
+                        $identity = $active[$offset];
+                        if ($status === 'revoked') {
+                            connection::disconnect($partnerid, $partner->remotetoken);
+                            continue 3;
+                        }
+                        if ($status === 'unverified') {
+                            $DB->set_field('auth_integracao_identity', 'statuschecked', $now, ['id' => $identity->id]);
+                            continue;
+                        }
+                        integration_sessions::apply_status(
+                            (int) $identity->id,
+                            $identity->statusproof,
+                            $partner->remotetoken,
+                            $status,
+                        );
+                    }
+                } catch (\moodle_exception $error) {
+                    health::record($partnerid, false);
+                    set_config($retrykey, time() + 2 * MINSECS, 'auth_integracao');
+                    mtrace(get_string('taskcheckstatusunavailable', 'auth_integracao'));
+                    break;
+                }
             }
         }
     }

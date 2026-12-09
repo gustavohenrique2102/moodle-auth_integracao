@@ -121,6 +121,7 @@ final class institutional_client_test extends \advanced_testcase {
         [$client, $partnerid] = $this->fixture([['status' => 'pending', 'request' => $request], [
             'status' => 'ok',
             'subject' => 17,
+            'statusproof' => 'opaque-proof',
             'username' => 'originuser',
             'firstname' => 'Maria',
             'lastname' => 'Souza',

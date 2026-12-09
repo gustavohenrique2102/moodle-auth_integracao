@@ -276,19 +276,30 @@ class profile_mapping {
         $candidates = [];
         $native = field_catalogue::native_name($fieldid);
         $conditions = ['host' => $CFG->mnet_localhost_id];
+        $conditions['candidate'] = $value;
+        $column = $native ?? 'd.data';
+        $data = $DB->sql_compare_text($column, max(255, \core_text::strlen($value)));
+        if ($cpf) {
+            // Reduce the result set in SQL and retain PHP's exact canonical comparison below.
+            foreach (['.', '-', ' ', '/', "\t", "\n", "\r", "\v"] as $i => $separator) {
+                $key = 'separator' . $i;
+                $data = "REPLACE($data, :$key, '')";
+                $conditions[$key] = $separator;
+            }
+        }
         $values = $native
             ? $DB->get_recordset_select(
                 'user',
-                'deleted = 0 AND mnethostid = :host',
+                "deleted = 0 AND mnethostid = :host AND $data = :candidate",
                 $conditions,
                 '',
                 "id AS userid, $native AS data",
             )
             : $DB->get_recordset_sql(
-                'SELECT d.userid, d.data
-               FROM {user_info_data} d
-               JOIN {user} u ON u.id = d.userid
-              WHERE d.fieldid = :fieldid AND u.deleted = 0 AND u.mnethostid = :host',
+                "SELECT d.userid, d.data
+                   FROM {user_info_data} d
+                   JOIN {user} u ON u.id = d.userid
+                  WHERE d.fieldid = :fieldid AND u.deleted = 0 AND u.mnethostid = :host AND $data = :candidate",
                 ['fieldid' => $fieldid] + $conditions,
             );
         try {

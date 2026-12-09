@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $observers = [
+    ['eventname' => '\core\event\user_loggedin', 'callback' => '\auth_integracao\observer::user_loggedin'],
     ['eventname' => '\core\event\user_created', 'callback' => '\auth_integracao\observer::user_changed'],
     ['eventname' => '\core\event\user_updated', 'callback' => '\auth_integracao\observer::user_changed'],
     ['eventname' => '\core\event\user_deleted', 'callback' => '\auth_integracao\observer::user_deleted'],

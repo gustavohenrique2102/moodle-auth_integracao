@@ -93,6 +93,10 @@ if ($confirmaccount) {
         unset($SESSION->auth_integracao_confirmation);
         throw new moodle_exception('accountreview', 'auth_integracao');
     }
+    $verifiedlogin = $SESSION->auth_integracao_verified_login ?? [];
+    if (($verifiedlogin['userid'] ?? 0) !== (int) $USER->id || ($verifiedlogin['time'] ?? 0) <= time() - 10 * MINSECS) {
+        throw new moodle_exception('localaccountsigninagain', 'auth_integracao');
+    }
     if (data_submitted()) {
         require_sesskey();
         unset($SESSION->auth_integracao_confirmation);
@@ -110,6 +114,7 @@ if ($confirmaccount) {
             );
         } catch (moodle_exception $error) {
             if ($error->module === 'auth_integracao' && $error->errorcode === 'localcompletionrequired' && $pending) {
+                $pending['confirmationsesskey'] = sesskey();
                 $SESSION->auth_integracao_pending = $pending;
                 redirect(new moodle_url('/auth/integracao/login.php', ['complete' => 1]));
             }
@@ -204,6 +209,17 @@ if ($complete) {
         unset($SESSION->auth_integracao_pending);
         $SESSION->auth_integracao_loginerror = 'localcompletionexpired';
         redirect(new moodle_url('/auth/integracao/login.php'));
+    }
+
+    if (!empty($pending['confirmeduserid'])) {
+        require_login(null, false);
+        if (
+            \core\session\manager::is_loggedinas() || (int) $USER->id !== $pending['confirmeduserid']
+            || !hash_equals($pending['confirmationsesskey'] ?? '', sesskey())
+        ) {
+            unset($SESSION->auth_integracao_pending);
+            throw new moodle_exception('localaccountsigninagain', 'auth_integracao');
+        }
     }
 
     $completionform = new complete_profile(new moodle_url('/auth/integracao/login.php', ['complete' => 1]), $pending);

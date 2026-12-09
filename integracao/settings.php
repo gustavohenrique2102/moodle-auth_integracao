@@ -38,6 +38,7 @@ $ADMIN->add('authsettings', new admin_externalpage(
     $sectionname,
     new lang_string('pluginname', 'auth_integracao'),
     $partnersurl,
+    'moodle/site:config',
 ));
 
 $settings = null;

@@ -409,5 +409,25 @@ function xmldb_auth_integracao_upgrade($oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120311, 'auth', 'integracao');
     }
 
+    if ($oldversion < 2026120900) {
+        $dbman = $DB->get_manager();
+        $table = new xmldb_table('auth_integracao_identity');
+        $index = new xmldb_index('partner_statuschecked', XMLDB_INDEX_NOTUNIQUE, ['partnerid', 'statuschecked', 'id']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        $table = new xmldb_table('auth_integracao_field_state');
+        $field = new xmldb_field('nextattempt', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'notified');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $index = new xmldb_index('pending_due', XMLDB_INDEX_NOTUNIQUE, ['pending', 'notified', 'nextattempt', 'id']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        \auth_integracao\local\identifier_index::rebuild();
+        upgrade_plugin_savepoint(true, 2026120900, 'auth', 'integracao');
+    }
+
     return true;
 }

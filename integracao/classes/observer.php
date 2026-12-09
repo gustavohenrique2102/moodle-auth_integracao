@@ -35,6 +35,22 @@ use auth_integracao\local\identifier_index;
  */
 final class observer {
     /**
+     * Record an actual login in the current session for account-link confirmation.
+     *
+     * @param \core\event\user_loggedin $event Moodle login event.
+     */
+    public static function user_loggedin(\core\event\user_loggedin $event): void {
+        global $SESSION, $USER;
+
+        if ((int) $event->userid === (int) $USER->id && session_id() !== '') {
+            $SESSION->auth_integracao_verified_login = [
+                'userid' => (int) $USER->id,
+                'time' => time(),
+            ];
+        }
+    }
+
+    /**
      * Re-index a user after the profile was created or updated.
      *
      * @param \core\event\base $event User created or updated event.

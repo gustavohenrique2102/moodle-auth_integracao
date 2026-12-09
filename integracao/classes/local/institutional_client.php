@@ -24,6 +24,8 @@
 
 namespace auth_integracao\local;
 
+use auth_integracao\form\partner;
+
 /**
  * Exchange PKCE pairing payloads and query the restricted institutional REST services.
  *
@@ -297,21 +299,12 @@ class institutional_client {
             'code' => $code,
             'verifier' => $verifier,
         ];
-        $transport = null;
-        try {
-            $response = $this->authorization_request(
-                $partnerid,
-                $expectedurl,
-                $binding,
-                $parameters + ['includestatusproof' => 1],
-                $transport,
-            );
-        } catch (\moodle_exception $error) {
-            if (($transport['remote_error'] ?? '') !== 'invalidparameter') {
-                throw $error;
-            }
-            $response = $this->authorization_request($partnerid, $expectedurl, $binding, $parameters);
-        }
+        $response = $this->authorization_request(
+            $partnerid,
+            $expectedurl,
+            $binding,
+            $parameters + ['includestatusproof' => 1],
+        );
         $status = $response['status'] ?? null;
         if (!in_array($status, ['ok', 'rejected', 'invalid_login', 'suspended', 'unconfirmed', 'not_in_cohort'], true)) {
             throw new \moodle_exception('origininvalidresponse', 'auth_integracao');
@@ -348,13 +341,11 @@ class institutional_client {
             'customfields' => $customfields,
             'lockedfields' => $lockedfields,
         ];
-        if (isset($response['statusproof'])) {
-            $proof = $response['statusproof'];
-            if (!is_string($proof) || $proof === '' || strlen($proof) > 512) {
-                throw new \moodle_exception('origininvalidresponse', 'auth_integracao');
-            }
-            $profile['statusproof'] = $proof;
+        $proof = $response['statusproof'] ?? null;
+        if (!is_string($proof) || $proof === '' || strlen($proof) > 512) {
+            throw new \moodle_exception('origininvalidresponse', 'auth_integracao');
         }
+        $profile['statusproof'] = $proof;
         return $profile;
     }
 
@@ -378,6 +369,44 @@ class institutional_client {
             throw new \moodle_exception('origininvalidresponse', 'auth_integracao');
         }
         return $status;
+    }
+
+    /**
+     * Check a batch of previously authorised identities using the paired credential.
+     *
+     * @param \stdClass $partner Origin platform.
+     * @param string $credential Current encrypted credential.
+     * @param string[] $proofs Opaque proofs.
+     * @return string[] Statuses matching the order of the supplied proofs.
+     */
+    public function check_status_batch(\stdClass $partner, string $credential, array $proofs): array {
+        $transport = null;
+        try {
+            $response = $this->authorization_request(
+                (int) $partner->id,
+                $partner->baseurl,
+                partner_login::authorization_binding($partner, $credential),
+                ['wsfunction' => 'auth_integracao_status', 'proofs' => $proofs],
+                $transport,
+            );
+        } catch (\moodle_exception $error) {
+            if (($transport['remote_error'] ?? '') !== 'invalidparameter') {
+                throw $error;
+            }
+            // Origins upgraded later can still check one identity at a time.
+            return [$this->check_status($partner, $credential, $proofs[0])];
+        }
+        $statuses = $response['statuses'] ?? null;
+        if (!is_array($statuses) || !array_is_list($statuses) || count($statuses) !== count($proofs)) {
+            throw new \moodle_exception('origininvalidresponse', 'auth_integracao');
+        }
+        $allowed = ['ok', 'suspended', 'not_in_cohort', 'unconfirmed', 'invalid_login', 'revoked', 'unverified'];
+        foreach ($statuses as $status) {
+            if (!in_array($status, $allowed, true)) {
+                throw new \moodle_exception('origininvalidresponse', 'auth_integracao');
+            }
+        }
+        return $statuses;
     }
 
     /**
@@ -477,6 +506,13 @@ class institutional_client {
             default => 'rest',
         };
 
+        $configured = $CFG->auth_integracao_allowed_origins ?? null;
+        if ($configured !== null) {
+            $allowed = array_map([partner::class, 'normalise_base_url'], preg_split('/\s*,\s*/', $configured));
+            if (!in_array($baseurl, $allowed, true)) {
+                throw new \moodle_exception('connectiondenied', 'auth_integracao');
+            }
+        }
         $curl = new \curl();
         $curl->setHeader(['Accept: application/json', 'Content-Type: application/x-www-form-urlencoded']);
         $body = '';

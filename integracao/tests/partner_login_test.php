@@ -255,7 +255,20 @@ final class partner_login_test extends \advanced_testcase {
             'profile_field_cpf' => '52998224725',
         ]);
 
-        $user = partner_login::accept_authorization($this->partnerid, $this->origin_response());
+        $pending = null;
+        $diagnostic = null;
+        try {
+            partner_login::accept_authorization($this->partnerid, $this->origin_response(), $diagnostic, $pending);
+            $this->fail('Legacy accounts must prove local control before migration.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('localaccountconfirmationrequired', $error->errorcode);
+        }
+        $this->assertSame((int) $legacyuser->id, $pending['candidateid']);
+        $user = partner_login::accept_authorization(
+            $this->partnerid,
+            $this->origin_response(),
+            confirmeduserid: (int) $legacyuser->id,
+        );
 
         $this->assertSame($legacyuser->id, $user->id);
         $this->assertSame('first@example.test', $user->username);
@@ -378,7 +391,12 @@ final class partner_login_test extends \advanced_testcase {
         $this->assertSame($legacykey, $DB->get_field('auth_integracao_identity', 'originkey', ['userid' => $user->id]));
 
         $DB->set_field('auth_integracao_partner', 'sourcecpf', 'partnercpf', ['id' => $this->partnerid]);
-        $this->assertEquals($user->id, partner_login::accept_authorization($this->partnerid, $this->origin_response())->id);
+        $migrated = partner_login::accept_authorization(
+            $this->partnerid,
+            $this->origin_response(),
+            confirmeduserid: (int) $user->id,
+        );
+        $this->assertEquals($user->id, $migrated->id);
         $this->assertNotSame($legacykey, $DB->get_field('auth_integracao_identity', 'originkey', ['userid' => $user->id]));
     }
 

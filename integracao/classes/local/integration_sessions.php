@@ -119,6 +119,28 @@ class integration_sessions {
     }
 
     /**
+     * Queue durable cleanup under the same transaction as the connection change.
+     *
+     * @param int $partnerid Disabled integration.
+     * @return int Latest tracked session ID before the connection change.
+     */
+    public static function queue_integration_revocation(int $partnerid): int {
+        global $DB;
+        $cutoff = (int) $DB->get_field_sql(
+            'SELECT MAX(s.id) FROM {auth_integracao_session} s
+               JOIN {auth_integracao_identity} i ON i.id = s.identityid
+              WHERE i.partnerid = :partnerid',
+            ['partnerid' => $partnerid],
+        );
+        if ($cutoff > 0) {
+            $task = new \auth_integracao\task\revoke_sessions();
+            $task->set_custom_data(['partnerid' => $partnerid, 'cutoff' => $cutoff]);
+            \core\task\manager::queue_adhoc_task($task, true);
+        }
+        return $cutoff;
+    }
+
+    /**
      * Determine if any session for this identity still exists and remove expired bindings.
      *
      * @param int $identityid Verified local identity.

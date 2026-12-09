@@ -316,7 +316,7 @@ final class authorization_test extends \advanced_testcase {
     }
 
     /**
-     * An unopened request expires quickly; the first visit to its page extends it once.
+     * Opening a request records the first visit and extends its validity only once.
      */
     public function test_open_extends_an_unopened_request_only_once(): void {
         global $DB;
@@ -325,7 +325,7 @@ final class authorization_test extends \advanced_testcase {
         $request = authorization::start($serviceuserid, str_repeat('a', 64), str_repeat('b', 64), []);
         $criteria = ['requesthash' => hash('sha256', $request)];
         $initial = (int) $DB->get_field('auth_integracao_authorize', 'expiresat', $criteria);
-        $this->assertLessThanOrEqual(time() + 2 * MINSECS, $initial);
+        $this->assertLessThanOrEqual(time() + 10 * MINSECS, $initial);
 
         authorization::open($request);
         $extended = (int) $DB->get_field('auth_integracao_authorize', 'expiresat', $criteria);
@@ -390,7 +390,7 @@ final class authorization_test extends \advanced_testcase {
     public function test_repairing_invalidates_old_status_proofs(): void {
         global $DB;
 
-        [$partnerid, $serviceuserid, $cohort, $user] = $this->create_origin_fixture();
+        [$partnerid, $serviceuserid, $cohort, $user, $token] = $this->create_origin_fixture();
         cohort_add_member($cohort->id, $user->id);
         $verifier = str_repeat('a', 64);
         $request = authorization::start($serviceuserid, hash('sha256', $verifier), str_repeat('b', 64), []);
@@ -398,6 +398,11 @@ final class authorization_test extends \advanced_testcase {
         $code = authorization::approve($request, $user->id, $consent['fingerprint'])->get_param('code');
         $this->setUser($DB->get_record('user', ['id' => $serviceuserid], '*', MUST_EXIST));
         $proof = authenticate::execute('finish', code: $code, verifier: $verifier, includestatusproof: true)['statusproof'];
+
+        $this->assertSame(
+            ['ok', 'unverified', 'ok'],
+            authorization::batch_status_by_token($serviceuserid, $token, [$proof, 'invalid-proof', $proof]),
+        );
 
         $newverifier = str_repeat('e', 64);
         $invitation = pairing::issue($partnerid, [

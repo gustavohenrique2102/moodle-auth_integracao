@@ -41,7 +41,8 @@ $confirm = optional_param('confirm', false, PARAM_BOOL);
 $view = optional_param('view', '', PARAM_ALPHA);
 $returnurl = new moodle_url('/auth/integracao/partners.php');
 
-$params = [];
+$page = max(0, optional_param('page', 0, PARAM_INT));
+$params = $page ? ['page' => $page] : [];
 if ($edit !== null) {
     $params['edit'] = $edit;
 }
@@ -265,32 +266,51 @@ echo $OUTPUT->render(new \core\output\single_button(
 echo html_writer::end_div();
 echo $listtabs('platforms');
 
-$records = $DB->get_records('auth_integracao_partner', [], 'name ASC, id ASC');
+$pagesize = 50;
+$total = $DB->count_records('auth_integracao_partner');
+$page = min($page, max(0, (int) ceil($total / $pagesize) - 1));
+$haslegacyidentity = connection::has_unassigned_users();
+$records = $DB->get_records_sql(
+    'SELECT p.id, p.name, p.baseurl, p.allowquery, p.canquery,
+            CASE WHEN c.remotetoken IS NOT NULL THEN 1 ELSE 0 END AS paired,
+            CASE WHEN EXISTS (
+                SELECT 1 FROM {external_tokens} t
+                  JOIN {external_services} s ON s.id = t.externalserviceid
+                 WHERE t.userid = c.serviceuserid AND s.shortname IN (:catalogue, :profile)
+            ) THEN 1 ELSE 0 END AS published,
+            CASE WHEN EXISTS (
+                SELECT 1 FROM {auth_integracao_identity} i
+                  JOIN {user} u ON u.id = i.userid AND u.deleted = 0
+                 WHERE i.partnerid = p.id
+            ) THEN 1 ELSE 0 END AS hasusers
+       FROM {auth_integracao_partner} p
+  LEFT JOIN {auth_integracao_connection} c ON c.partnerid = p.id
+   ORDER BY p.name, p.id',
+    ['catalogue' => connection::CATALOGUE, 'profile' => connection::PROFILE],
+    $page * $pagesize,
+    $pagesize,
+);
+echo $OUTPUT->paging_bar($total, $page, $pagesize, $returnurl);
 if (!$records) {
     echo $OUTPUT->notification(get_string('nopartners', 'auth_integracao'), \core\output\notification::NOTIFY_INFO);
 } else {
     $table = new html_table();
-    $table->attributes['class'] = 'generaltable auth-integracao-stack';
+    $table->attributes['class'] = 'generaltable';
     $columns = [
         get_string('partnername', 'auth_integracao'),
         get_string('partnerroles', 'auth_integracao'),
         get_string('actions'),
     ];
     $table->head = $columns;
-    $cell = static function (int $column, string $content) use ($columns): html_table_cell {
-        $cell = new html_table_cell($content);
-        $cell->attributes['data-label'] = $columns[$column];
-        return $cell;
-    };
+    $cell = static fn(string $content): html_table_cell => new html_table_cell($content);
     foreach ($records as $record) {
-        $link = connection::get((int) $record->id);
         $roles = [];
         if ($record->allowquery) {
-            $paired = connection::is_published($link);
+            $paired = (bool) $record->published;
             $roles[] = [$paired ? 'statuspublished' : 'statusunpairedpublish', $paired];
         }
         if ($record->canquery) {
-            $paired = !empty($link->remotetoken);
+            $paired = (bool) $record->paired;
             $roles[] = [$paired ? 'statuspairedquery' : 'statusunpairedquery', $paired];
         }
         $badges = [];
@@ -317,7 +337,7 @@ if (!$records) {
                 get_string('testpartner', 'auth_integracao'),
             );
         }
-        if (!connection::has_linked_users((int) $record->id)) {
+        if (!$record->hasusers && !$haslegacyidentity) {
             $actions[] = html_writer::link(
                 new moodle_url($returnurl, ['delete' => $record->id]),
                 get_string('delete'),
@@ -326,10 +346,10 @@ if (!$records) {
         }
 
         $table->data[] = [
-            $cell(0, html_writer::div(s($record->name), 'fw-semibold text-break')
+            $cell(html_writer::div(s($record->name), 'fw-semibold text-break')
                 . html_writer::div(s($record->baseurl), 'small text-muted text-break')),
-            $cell(1, html_writer::div(implode(' ', $badges), 'd-flex flex-wrap gap-1')),
-            $cell(2, html_writer::alist($actions, ['class' => 'list-unstyled d-flex flex-wrap gap-3 mb-0'])),
+            $cell(html_writer::div(implode(' ', $badges), 'd-flex flex-wrap gap-1')),
+            $cell(html_writer::alist($actions, ['class' => 'list-unstyled d-flex flex-wrap gap-3 mb-0'])),
         ];
     }
     echo html_writer::div(html_writer::table($table), 'table-responsive', [

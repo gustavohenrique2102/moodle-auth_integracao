@@ -334,3 +334,6 @@ $string['testpartner'] = 'Testar conexão';
 $string['testpartnerintro'] = 'Verifica se este Moodle consegue consultar o catálogo da plataforma parceira. A consulta '
     . 'dispensa credenciais de usuário e preserva o catálogo salvo e as contas.';
 $string['tokenlifetimerange'] = 'Informe um número de dias de 60 a {$a}, ou -1 para credenciais que não expiram.';
+
+$string['localaccountsigninagain'] = 'Entre novamente na sua conta existente e reinicie o login institucional para confirmar o vínculo.';
+$string['servicerolename'] = 'Conta REST institucional';
