@@ -296,6 +296,7 @@ $string['requestmissingorexpired'] = 'Gere primeiro uma solicitação de pareame
 $string['requestoriginmismatch'] = 'Este código de solicitação aponta para outra URL de origem diferente da URL base deste '
     . 'Moodle.';
 $string['selectpartner'] = 'Selecione uma plataforma parceira para continuar.';
+$string['servicerolename'] = 'Conta REST institucional';
 $string['sessionterminationfailed'] = 'O Moodle não conseguiu encerrar todas as sessões desta integração. Tente novamente.';
 $string['settingstartlimitip'] = 'Inícios de login por endereço';
 $string['settingstartlimitip_desc'] = 'Número máximo de inícios de login institucional a partir de um endereço IP em cinco minutos. Zero desativa o limite.';

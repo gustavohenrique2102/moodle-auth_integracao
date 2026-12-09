@@ -292,6 +292,7 @@ $string['requestdestinationmismatch'] = 'This request code comes from a differen
 $string['requestmissingorexpired'] = 'Generate a pairing request on this Moodle first (requests expire after 60 minutes).';
 $string['requestoriginmismatch'] = 'This request code targets a different origin URL than this Moodle\'s base URL.';
 $string['selectpartner'] = 'Select a partner platform to continue.';
+$string['servicerolename'] = 'Institutional REST account';
 $string['sessionterminationfailed'] = 'Moodle could not close all sessions for this integration. Try again.';
 $string['settingstartlimitip'] = 'Sign-in starts per address';
 $string['settingstartlimitip_desc'] = 'Maximum number of institutional sign-in starts from one IP address in five minutes. Zero disables the limit.';

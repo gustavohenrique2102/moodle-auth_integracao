@@ -160,6 +160,35 @@ final class profile_provenance_test extends \advanced_testcase {
     }
 
     /**
+     * Suspended accounts and notices waiting for a retry do not hold the queue.
+     */
+    public function test_pending_notification_skips_suspended_and_deferred_accounts(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('auth', 'manual,integracao');
+        $partnerid = $this->add_integration('training-deferred');
+        $field = $this->getDataGenerator()->create_custom_profile_field([
+            'shortname' => 'area', 'name' => 'Area', 'datatype' => 'text',
+        ]);
+        $users = [];
+        foreach (['suspended' => 1, 'deferred' => 0] as $name => $suspended) {
+            $users[$name] = $this->getDataGenerator()->create_user(['suspended' => $suspended]);
+            $DB->insert_record('auth_integracao_field_state', (object) [
+                'userid' => $users[$name]->id, 'partnerid' => $partnerid, 'fieldid' => $field->id,
+                'method' => 'default', 'rulehash' => 'rule', 'pending' => 1, 'notified' => 0,
+                'nextattempt' => $name === 'deferred' ? time() + HOURSECS : 0, 'timemodified' => time(),
+            ]);
+        }
+
+        $sink = $this->redirectMessages();
+        (new notify_profile_completion())->execute();
+        $this->assertCount(0, $sink->get_messages());
+        $sink->close();
+        $this->assertSame(0, $DB->count_records('auth_integracao_field_state', ['notified' => 1]));
+    }
+
+    /**
      * The last authorised institution changes only when a different integration is used.
      */
     public function test_last_origin_records_transition_without_profile_values(): void {

@@ -118,7 +118,10 @@ final class integration_sessions_test extends \advanced_testcase {
             session_id($sid);
         }
 
-        $this->assertSame(2, integration_sessions::revoke_integration($partnerid));
+        // Revocation is queued durably, so a session-store failure is retried by the task.
+        $this->assertGreaterThan(0, integration_sessions::queue_integration_revocation($partnerid));
+        $this->assertCount(1, \core\task\manager::get_adhoc_tasks(\auth_integracao\task\revoke_sessions::class));
+        $this->runAdhocTasks(\auth_integracao\task\revoke_sessions::class);
         $this->assertFalse(manager::session_exists('first-account'));
         $this->assertFalse(manager::session_exists('second-account'));
         $this->assertTrue(manager::session_exists('local-account'));

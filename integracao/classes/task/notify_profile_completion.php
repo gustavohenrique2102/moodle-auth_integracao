@@ -51,12 +51,13 @@ class notify_profile_completion extends \core\task\scheduled_task {
         if (!is_enabled_auth('integracao')) {
             return;
         }
-        $pending = $DB->get_records_select(
-            'auth_integracao_field_state',
-            'pending = 1 AND notified = 0',
-            [],
-            'timemodified, id',
-            '*',
+        $pending = $DB->get_records_sql(
+            'SELECT f.id, f.userid, f.partnerid, f.fieldid, f.rulehash, f.timemodified
+               FROM {auth_integracao_field_state} f
+               JOIN {user} u ON u.id = f.userid AND u.deleted = 0 AND u.suspended = 0
+              WHERE f.pending = 1 AND f.notified = 0 AND f.nextattempt <= :now
+           ORDER BY f.nextattempt, f.id',
+            ['now' => time()],
             0,
             100,
         );
@@ -90,13 +91,16 @@ class notify_profile_completion extends \core\task\scheduled_task {
                 $notification->contexturl = (new \moodle_url('/auth/integracao/login.php'))->out(false);
                 $sent[$key] = message_send($notification) !== false;
             }
+            $current = [
+                'id' => $field->id,
+                'pending' => 1,
+                'rulehash' => $field->rulehash,
+                'timemodified' => $field->timemodified,
+            ];
             if ($sent[$key]) {
-                $DB->set_field('auth_integracao_field_state', 'notified', 1, [
-                    'id' => $field->id,
-                    'pending' => 1,
-                    'rulehash' => $field->rulehash,
-                    'timemodified' => $field->timemodified,
-                ]);
+                $DB->set_field('auth_integracao_field_state', 'notified', 1, $current);
+            } else {
+                $DB->set_field('auth_integracao_field_state', 'nextattempt', time() + HOURSECS, $current);
             }
         }
     }

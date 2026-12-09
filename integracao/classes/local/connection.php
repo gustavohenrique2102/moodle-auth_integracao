@@ -119,7 +119,7 @@ class connection {
             }
             $DB->update_record('auth_integracao_partner', $record);
             if (empty($record->canquery)) {
-                $cutoff = (int) $DB->get_field_sql('SELECT MAX(id) FROM {auth_integracao_session}');
+                $cutoff = integration_sessions::queue_integration_revocation((int) $record->id);
             }
             $link = self::get($record->id);
             if (!isset($link->id)) {
@@ -206,32 +206,26 @@ class connection {
               WHERE i.partnerid = :partnerid AND u.deleted = 0',
             ['partnerid' => $partnerid],
         );
-        if ($hasactiveidentity) {
-            return true;
-        }
-        // Protect accounts provisioned before partnerid was stored explicitly on identity rows.
-        if (
-            $DB->record_exists('auth_integracao_identity', ['partnerid' => null])
-            || $DB->record_exists_select(
-                'user',
-                "auth = 'integracao' AND deleted = 0 AND username NOT LIKE 'integracao_service_%'",
-                [],
-            )
-        ) {
-            $unassigned = $DB->record_exists_sql(
-                "SELECT 1
-                   FROM {user} u
-              LEFT JOIN {auth_integracao_identity} i ON i.userid = u.id
-                  WHERE u.auth = 'integracao'
-                    AND u.deleted = 0
-                    AND u.username NOT LIKE 'integracao_service_%'
-                    AND (i.id IS NULL OR i.partnerid IS NULL)"
-            );
-            if ($unassigned) {
-                return true;
-            }
-        }
-        return false;
+        return $hasactiveidentity || self::has_unassigned_users();
+    }
+
+    /**
+     * Detect legacy institutional accounts which cannot be attributed to a partner.
+     *
+     * @return bool Whether unassigned accounts prevent partner deletion.
+     */
+    public static function has_unassigned_users(): bool {
+        global $DB;
+
+        return $DB->record_exists_sql(
+            "SELECT 1
+               FROM {user} u
+          LEFT JOIN {auth_integracao_identity} i ON i.userid = u.id
+              WHERE u.auth = :auth AND u.deleted = 0
+                AND u.username NOT LIKE :technicaluser
+                AND (i.id IS NULL OR i.partnerid IS NULL)",
+            ['auth' => 'integracao', 'technicaluser' => 'integracao_service_%'],
+        );
     }
 
     /**
@@ -493,18 +487,20 @@ class connection {
      * @param string|null $expectedtoken Encrypted credential when an origin confirmed revocation.
      */
     public static function disconnect(int $partnerid, ?string $expectedtoken = null): void {
-        global $DB;
-        $cutoff = self::locked(function () use ($DB, $partnerid, $expectedtoken): int {
+        $cutoff = self::locked(function () use ($partnerid, $expectedtoken): ?int {
             $link = self::get($partnerid);
             if ($expectedtoken !== null && ($link->remotetoken ?? null) !== $expectedtoken) {
-                return 0;
+                return null;
             }
             if (isset($link->id)) {
                 self::forget_remote($link);
                 self::save($link);
             }
-            return (int) $DB->get_field_sql('SELECT MAX(id) FROM {auth_integracao_session}');
+            return integration_sessions::queue_integration_revocation($partnerid);
         });
+        if ($cutoff === null) {
+            return;
+        }
         integration_sessions::revoke_integration($partnerid, $cutoff);
         \auth_integracao\event\integration_revoked::create(['other' => ['integrationid' => $partnerid]])->trigger();
     }

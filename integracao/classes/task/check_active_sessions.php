@@ -37,7 +37,7 @@ use auth_integracao\local\institutional_client;
  */
 class check_active_sessions extends \core\task\scheduled_task {
     /** @var int Identities verified per run; the task runs every minute. */
-    private const BATCH = 50;
+    private const BATCH = 250;
 
     /** @var int Seconds one run may spend on remote checks. */
     private const TIME_BUDGET = 60;

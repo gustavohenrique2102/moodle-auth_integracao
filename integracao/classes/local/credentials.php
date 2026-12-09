@@ -259,7 +259,7 @@ class credentials {
         if (!$roleid || !$DB->record_exists('role', ['id' => $roleid])) {
             $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'auth_integracao_service']);
             if (!$roleid) {
-                $roleid = create_role('Institutional REST account', 'auth_integracao_service', '');
+                $roleid = create_role(get_string('servicerolename', 'auth_integracao'), 'auth_integracao_service', '');
             }
             assign_capability('webservice/rest:use', CAP_ALLOW, $roleid, $context->id);
             if (get_capability_info('tool/mfa:mfaaccess')) {
