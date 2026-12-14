@@ -49,6 +49,10 @@ if (data_submitted()) {
         $outcome += institutional_actions::run($id, $outcome['action'], $profiletarget);
         $success = institutional_actions::success_string($outcome['action']);
         $outcome['successmessage'] = $success === null ? null : get_string($success, 'auth_integracao');
+        if ($outcome['action'] === 'profilerule') {
+            // Saved equivalences close their panel and return to the mapping table.
+            $profiletarget = 0;
+        }
     } catch (moodle_exception $error) {
         $outcome['errormessage'] = institutional_actions::error_message($error, $outcome['action']);
     }

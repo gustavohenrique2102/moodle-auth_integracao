@@ -592,10 +592,14 @@ class renderer extends plugin_renderer_base {
                 get_string('mappingcolumnsource', 'auth_integracao') . ': ' . $label,
             );
             if ($target['type'] === 'menu' && !empty($rule['source'])) {
+                // Stand out while some origin value still has no option of this Moodle.
+                $sourceoptions = $catalogue[$rule['source']['id']]['options'] ?? [];
+                $pending = (bool) array_diff($sourceoptions, array_column($rule['options'] ?? [], 'source'));
                 $sourcecell .= html_writer::div(html_writer::link(
                     new moodle_url($p->url, ['profiletarget' => $targetid]),
-                    get_string('mappingequivalences', 'auth_integracao'),
-                ), 'form-text');
+                    get_string($pending ? 'mappingequivalencespending' : 'mappingequivalencesdone', 'auth_integracao'),
+                    ['class' => $pending ? 'btn btn-sm btn-warning' : 'btn btn-sm btn-outline-secondary'],
+                ), 'mt-2');
             }
             $name = html_writer::span(s($label), 'fw-semibold') . ' '
                 . html_writer::span(s($target['shortname']), 'text-muted small');

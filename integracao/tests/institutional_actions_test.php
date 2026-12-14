@@ -448,6 +448,11 @@ final class institutional_actions_test extends \advanced_testcase {
             'datatype' => 'menu', 'shortname' => 'level', 'name' => 'Level', 'param1' => "Basic\nAdvanced",
         ])->id;
         $this->save_table(['rowsource' => [$field => 202], 'rowfallback' => [$field => 'ignore']]);
+        $PAGE->set_url('/auth/integracao/institutional.php', ['id' => $this->partnerid]);
+        $table = fn(): string => $PAGE->get_renderer('auth_integracao')->institutional_page(
+            institutional_actions::page_data($this->partnerid, 0, 'destination'),
+        );
+        $this->assertStringContainsString(get_string('mappingequivalencespending', 'auth_integracao'), $table());
         $targets = profile_mapping::definitions();
         $post = fn(array $match): array => $this->act('profilerule', [
             'catalogue' => $this->revision(),
@@ -472,8 +477,8 @@ final class institutional_actions_test extends \advanced_testcase {
             [['source' => 'Aluno', 'target' => 'Basic'], ['source' => 'Professor', 'target' => 'Basic']],
             $mapping['profile'][$field]['options'],
         );
+        $this->assertStringContainsString(get_string('mappingequivalencesdone', 'auth_integracao'), $table());
 
-        $PAGE->set_url('/auth/integracao/institutional.php', ['id' => $this->partnerid]);
         $html = $PAGE->get_renderer('auth_integracao')->institutional_page(
             institutional_actions::page_data($this->partnerid, $field, 'destination'),
         );
