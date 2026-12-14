@@ -175,7 +175,7 @@ final class institutional_actions {
                 }
                 // Option indexes belong to the previously displayed menus only.
                 $options = $sourceid === optional_param('profileoptionssource', 0, PARAM_INT)
-                    ? optional_param_array('profileoptions', [], PARAM_INT)
+                    ? self::submitted_options()
                     : [];
                 $default = optional_param('profiledefault', '', PARAM_RAW);
                 $target = $profiletargets[$profiletarget] ?? [];
@@ -304,6 +304,39 @@ final class institutional_actions {
     }
 
     /**
+     * Read option equivalences as origin option index => option number of this Moodle.
+     *
+     * The page lists the options of this Moodle and the origin values ticked under each one. An origin value can
+     * belong to only one option.
+     *
+     * @return array<int, int>
+     */
+    private static function submitted_options(): array {
+        $submitted = data_submitted();
+        $matches = $submitted->profilematch ?? null;
+        if (!is_array($matches)) {
+            return optional_param_array('profileoptions', [], PARAM_INT);
+        }
+        $options = [];
+        foreach ($matches as $targetindex => $sources) {
+            if (!is_array($sources)) {
+                throw new moodle_exception('mappinginvalid', 'auth_integracao');
+            }
+            foreach ($sources as $sourceindex => $checked) {
+                if (!clean_param($checked, PARAM_BOOL)) {
+                    continue;
+                }
+                $sourceindex = clean_param($sourceindex, PARAM_INT);
+                if (isset($options[$sourceindex])) {
+                    throw new moodle_exception('profileoptionduplicate', 'auth_integracao');
+                }
+                $options[$sourceindex] = clean_param($targetindex, PARAM_INT);
+            }
+        }
+        return $options;
+    }
+
+    /**
      * Builds a complete mapping from the single equivalence table.
      *
      * Every destination field is one row. The row marked to recognise the person keeps the dedicated identifier
@@ -369,7 +402,14 @@ final class institutional_actions {
                 continue;
             }
             $sourceid = (int) ($input['rowsource'][$targetid] ?? 0);
-            $fallback = (string) ($input['rowfallback'][$targetid] ?? 'ignore');
+            $fallback = (string) ($input['rowfallback'][$targetid] ?? '');
+            if ($fallback === '') {
+                // A blank choice is only accepted for an optional field the origin does not fill.
+                if ($sourceid || !empty($target['required'])) {
+                    throw new moodle_exception('mappingfallbackmissing', 'auth_integracao', '', $target['label']);
+                }
+                $fallback = 'ignore';
+            }
             $default = trim((string) ($input['rowdefault'][$targetid] ?? ''));
             if ($target['type'] === 'menu') {
                 $index = (int) $default;
@@ -458,7 +498,7 @@ final class institutional_actions {
         if ($error->module === 'auth_integracao') {
             $param = match ($error->errorcode) {
                 'connectionnetwork', 'connectionhttpstatus' => (int) $error->a,
-                'profilemappingrequired', 'mappingrowinvalid' => (string) $error->a,
+                'profilemappingrequired', 'mappingrowinvalid', 'mappingfallbackmissing' => (string) $error->a,
                 'mappingidentifierineligible' => (object) [
                     'field' => (string) ($error->a->field ?? ''),
                     'min' => (int) ($error->a->min ?? 0),

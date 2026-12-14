@@ -557,7 +557,11 @@ class renderer extends plugin_renderer_base {
             if ($isidentifier) {
                 unset($fallbacks['default']);
             }
-            $fallback = $rule['fallback'] ?? (empty($target['required']) ? 'ignore' : 'declare');
+            // A row not configured yet starts blank, so the administrator chooses it deliberately.
+            $fallback = $rule['fallback'] ?? '';
+            if ($rule === null) {
+                $fallbacks = ['' => get_string('choosedots')] + $fallbacks;
+            }
             if ($target['type'] === 'menu') {
                 $indexed = [];
                 foreach ($target['options'] as $index => $option) {
@@ -615,14 +619,22 @@ class renderer extends plugin_renderer_base {
             if ($isidentifier) {
                 $defaultcell = $dash;
             }
-            $fallbackcell = $this->table_select(
-                "rowfallback[$targetid]",
-                $fallbacks,
-                $fallback,
-                get_string('mappingcolumnfallback', 'auth_integracao') . ': ' . $label,
-            );
-            if ($isidentifier) {
-                $fallbackcell .= html_writer::div(s(get_string('mappingidentifierfallback', 'auth_integracao')), 'form-text');
+            if ($isidentifier && !empty($rule['source'])) {
+                // An identifier sent by the origin is required: sign-in is refused when it is missing or invalid.
+                $fallbackcell = html_writer::span(s(get_string('mappingidentifierrefuse', 'auth_integracao')))
+                    . html_writer::empty_tag('input', [
+                        'type' => 'hidden',
+                        'name' => "rowfallback[$targetid]",
+                        'value' => 'declare',
+                    ])
+                    . html_writer::div(s(get_string('mappingidentifierfallback', 'auth_integracao')), 'form-text');
+            } else {
+                $fallbackcell = $this->table_select(
+                    "rowfallback[$targetid]",
+                    $fallbacks,
+                    $fallback,
+                    get_string('mappingcolumnfallback', 'auth_integracao') . ': ' . $label,
+                );
             }
             $table->data[] = [$name, $sourcecell, $fallbackcell, $defaultcell];
         }
@@ -709,21 +721,33 @@ class renderer extends plugin_renderer_base {
                     $defaultindex === false ? 0 : $defaultindex,
                 );
                 if (!empty($sources[$sourceid]['options'])) {
-                    $o .= $this->output->heading(get_string('institutionaloptions', 'auth_integracao'), 6);
+                    $o .= $this->output->heading(get_string('profilematchheading', 'auth_integracao'), 6);
+                    $o .= html_writer::tag('p', s(get_string('profilematchintro', 'auth_integracao')));
                     if (array_diff($sources[$sourceid]['options'], array_keys($ruleoptions))) {
                         $o .= $this->output->notification(
                             get_string('profileunmappedvalues', 'auth_integracao'),
                             notification::NOTIFY_WARNING,
                         );
                     }
-                    foreach ($sources[$sourceid]['options'] as $index => $option) {
-                        $selected = array_search($ruleoptions[$option] ?? null, $indexedoptions, true);
-                        $o .= $this->select_field(
-                            $option,
-                            "profileoptions[$index]",
-                            $indexedoptions,
-                            $selected === false ? 0 : $selected,
-                        );
+                    // One group per option of this Moodle, listing the origin values that fall into it.
+                    foreach ($indexedoptions as $targetindex => $targetoption) {
+                        $o .= html_writer::start_tag('fieldset', ['class' => 'mb-3 auth-integracao-field']);
+                        $o .= html_writer::tag('legend', s($targetoption), ['class' => 'fs-6 fw-semibold mb-1']);
+                        foreach ($sources[$sourceid]['options'] as $sourceindex => $sourceoption) {
+                            $checkboxid = "institutional-profilematch-$targetindex-$sourceindex";
+                            $o .= html_writer::div(
+                                html_writer::empty_tag('input', [
+                                    'type' => 'checkbox',
+                                    'name' => "profilematch[$targetindex][$sourceindex]",
+                                    'id' => $checkboxid,
+                                    'value' => 1,
+                                    'class' => 'form-check-input',
+                                    'checked' => ($ruleoptions[$sourceoption] ?? null) === $targetoption ? 'checked' : null,
+                                ]) . html_writer::label(s($sourceoption), $checkboxid, false, ['class' => 'form-check-label']),
+                                'form-check',
+                            );
+                        }
+                        $o .= html_writer::end_tag('fieldset');
                     }
                 }
             } else {

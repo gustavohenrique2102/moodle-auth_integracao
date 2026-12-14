@@ -271,11 +271,42 @@ final class institutional_actions_test extends \advanced_testcase {
             '/name="rowidentifier\[' . $this->docfield . '\]"[^>]*checked/',
             $html,
         );
+        $this->assertStringContainsString(get_string('mappingidentifierrefuse', 'auth_integracao'), $html);
+        $this->assertStringContainsString('name="rowfallback[' . $this->docfield . ']" value="declare"', $html);
         $this->assertMatchesRegularExpression(
             '/name="rowsource\[' . $this->docfield . '\]">(<option [^>]*>[^<]*<\/option>)*'
                 . '<option selected="selected" value="202">/',
             $html,
         );
+    }
+
+    /**
+     * A row not configured yet starts blank and must be chosen when the origin fills it.
+     */
+    public function test_table_requires_a_deliberate_fallback(): void {
+        global $PAGE;
+
+        $PAGE->set_url('/auth/integracao/institutional.php', ['id' => $this->partnerid]);
+        $html = $PAGE->get_renderer('auth_integracao')->institutional_page(
+            institutional_actions::page_data($this->partnerid, 0, 'destination'),
+        );
+        $this->assertMatchesRegularExpression(
+            '/name="rowfallback\[' . $this->afilfield . '\]"><option selected="selected" value="">/',
+            $html,
+        );
+
+        try {
+            $this->save_table(['rowsource' => [$this->afilfield => 202], 'rowfallback' => [$this->afilfield => '']]);
+            $this->fail('A row filled by the origin needs a choice for when the origin sends nothing.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('mappingfallbackmissing', $error->errorcode);
+            $this->assertStringContainsString('"Role"', institutional_actions::error_message($error, 'mapping'));
+        }
+
+        // An optional row left blank and not filled by the origin is simply not used.
+        $this->save_table(['rowsource' => [$this->afilfield => 0], 'rowfallback' => [$this->afilfield => '']]);
+        $mapping = connection::decode(connection::get($this->partnerid)->fieldmapping);
+        $this->assertArrayNotHasKey($this->afilfield, $mapping['profile']);
     }
 
     /**
@@ -405,6 +436,50 @@ final class institutional_actions_test extends \advanced_testcase {
             [['source' => 'Aluno', 'target' => 'Basic'], ['source' => 'Professor', 'target' => 'Advanced']],
             $mapping['profile'][$field]['options'],
         );
+    }
+
+    /**
+     * Equivalences are ticked under each option of this Moodle, and several origin values can share one option.
+     */
+    public function test_equivalences_are_listed_by_destination_option(): void {
+        global $PAGE;
+
+        $field = (int) $this->getDataGenerator()->create_custom_profile_field([
+            'datatype' => 'menu', 'shortname' => 'level', 'name' => 'Level', 'param1' => "Basic\nAdvanced",
+        ])->id;
+        $this->save_table(['rowsource' => [$field => 202], 'rowfallback' => [$field => 'ignore']]);
+        $targets = profile_mapping::definitions();
+        $post = fn(array $match): array => $this->act('profilerule', [
+            'catalogue' => $this->revision(),
+            'profiletarget' => $field,
+            'profilerevision' => institutional_actions::profile_revision($targets, $field),
+            'profilesource' => 202,
+            'profileoptionssource' => 202,
+            'profilefallback' => 'ignore',
+            'profilematch' => $match,
+        ], $field);
+
+        try {
+            $post([1 => [0 => 1], 2 => [0 => 1]]);
+            $this->fail('An origin value must belong to only one option.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('profileoptionduplicate', $error->errorcode);
+        }
+
+        $post([1 => [0 => 1, 1 => 1]]);
+        $mapping = connection::decode(connection::get($this->partnerid)->fieldmapping);
+        $this->assertSame(
+            [['source' => 'Aluno', 'target' => 'Basic'], ['source' => 'Professor', 'target' => 'Basic']],
+            $mapping['profile'][$field]['options'],
+        );
+
+        $PAGE->set_url('/auth/integracao/institutional.php', ['id' => $this->partnerid]);
+        $html = $PAGE->get_renderer('auth_integracao')->institutional_page(
+            institutional_actions::page_data($this->partnerid, $field, 'destination'),
+        );
+        $this->assertStringContainsString('<legend class="fs-6 fw-semibold mb-1">Advanced</legend>', $html);
+        $this->assertMatchesRegularExpression('/name="profilematch\[1\]\[1\]"[^>]*checked/', $html);
+        $this->assertDoesNotMatchRegularExpression('/name="profilematch\[2\]\[1\]"[^>]*checked/', $html);
     }
 
     /**
