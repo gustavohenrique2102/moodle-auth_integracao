@@ -35,6 +35,9 @@ class field_catalogue {
     /** @var array<string, string> Supported mappings and their required Moodle custom field datatypes. */
     public const MAPPINGS = ['cpf' => 'text', 'affiliation' => 'menu'];
 
+    /** @var string[] Profile field datatypes from add-on plugins that store plain text and map like text fields. */
+    private const TEXT_DATATYPES = ['brcpf'];
+
     /** @var int Sentinel ID indicating that the origin does not collect this field and it will be filled locally. */
     public const LOCAL_COLLECTION_ID = -1;
 
@@ -49,6 +52,16 @@ class field_catalogue {
         -104 => ['city', 'text', 120],
         -105 => ['country', 'menu', 2],
     ];
+
+    /**
+     * Type used to match fields between platforms; add-on datatypes that store plain text match text fields.
+     *
+     * @param string $datatype Moodle custom profile field datatype.
+     * @return string
+     */
+    public static function mapping_type(string $datatype): string {
+        return in_array($datatype, self::TEXT_DATATYPES, true) ? 'text' : $datatype;
+    }
 
     /**
      * Resolve a native field ID without allowing arbitrary Moodle user columns.
@@ -108,7 +121,7 @@ class field_catalogue {
                 'id' => (int) $field->id,
                 'label' => $field->name,
                 'shortname' => $field->shortname,
-                'type' => $field->datatype,
+                'type' => self::mapping_type($field->datatype),
                 'options' => array_values(array_unique(array_filter($options, fn($option) => $option !== ''))),
             ];
         }

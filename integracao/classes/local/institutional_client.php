@@ -226,6 +226,8 @@ class institutional_client {
                 }
             }
             $fields[$field['id']] = array_intersect_key($field, array_flip(['id', 'label', 'shortname', 'type', 'options']));
+            // Origins on earlier versions report add-on datatypes as they are.
+            $fields[$field['id']]['type'] = field_catalogue::mapping_type($field['type']);
         }
         if ($transport !== null) {
             $transport['accepted'] = true;

@@ -78,4 +78,21 @@ final class field_catalogue_test extends \advanced_testcase {
         $this->assertTrue(field_catalogue::native_value_locked(-101, 'manual'));
         $this->assertFalse(field_catalogue::native_value_locked(-101, 'oauth2'));
     }
+
+    /**
+     * Add-on CPF fields that store plain text map like text fields.
+     */
+    public function test_text_addon_datatype_maps_as_text(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $id = (int) $DB->insert_record('user_info_field', (object) [
+            'shortname' => 'CPF', 'name' => 'CPF', 'datatype' => 'brcpf', 'categoryid' => 1, 'sortorder' => 1,
+        ]);
+
+        $this->assertSame('text', field_catalogue::definitions([$id])[$id]['type']);
+        $this->assertSame('text', field_catalogue::mapping_type('brcpf'));
+        $this->assertSame('menu', field_catalogue::mapping_type('menu'));
+        $this->assertSame('textarea', field_catalogue::mapping_type('textarea'));
+    }
 }
