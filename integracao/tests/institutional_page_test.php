@@ -115,6 +115,26 @@ final class institutional_page_test extends \advanced_testcase {
     }
 
     /**
+     * An incomplete technical account shows a warning and a link to complete it.
+     */
+    public function test_incomplete_technical_account_links_to_its_profile(): void {
+        global $DB, $PAGE;
+
+        $this->setAdminUser();
+        $partnerid = $this->partner();
+        $serviceuser = $this->getDataGenerator()->create_user(['auth' => 'integracao']);
+        $DB->set_field('user', 'email', '', ['id' => $serviceuser->id]);
+        $DB->set_field('auth_integracao_connection', 'serviceuserid', $serviceuser->id, ['partnerid' => $partnerid]);
+        $PAGE->set_url('/auth/integracao/institutional.php', ['id' => $partnerid]);
+
+        $html = $PAGE->get_renderer('auth_integracao')
+            ->institutional_page(institutional_actions::page_data($partnerid, 0, 'source'));
+
+        $this->assertStringContainsString(get_string('connectionlocalprofile', 'auth_integracao'), $html);
+        $this->assertStringContainsString('/user/editadvanced.php?id=' . $serviceuser->id, $html);
+    }
+
+    /**
      * Only the consulting side is shown when publication is off.
      */
     public function test_publication_off_shows_notice_only(): void {

@@ -228,7 +228,7 @@ class renderer extends plugin_renderer_base {
                         notification::NOTIFY_WARNING,
                     );
                 }
-                if (has_capability('moodle/user:update', context_system::instance())) {
+                if (has_capability('moodle/user:update', \context_system::instance())) {
                     $o .= html_writer::tag('p', html_writer::link(
                         new moodle_url('/user/editadvanced.php', ['id' => $serviceuserid]),
                         get_string('connectioneditserviceuser', 'auth_integracao'),
