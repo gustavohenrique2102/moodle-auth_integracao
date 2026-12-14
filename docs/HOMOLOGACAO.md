@@ -28,6 +28,7 @@ Nos passos abaixo, **A** é a Plataforma de origem (onde a pessoa já tem conta)
 - [ ] Um convite usado duas vezes, ou depois de 10 minutos, é recusado.
 - [ ] Em B: **Consultar campos da origem** lista os campos publicados por A.
 - [ ] Em B: preencher a tabela de mapeamento e salvar. Testar as três opções de "quando a origem não envia": manter, valor padrão e pedir no primeiro acesso.
+- [ ] Em B: ligar um campo de texto a um campo da origem de outro tipo (por exemplo, um CPF de plugin) e um campo de lista a uma lista da origem, com equivalências. Marcar "Reconhecer a pessoa por este campo" no CPF e conferir que uma conta já existente com o mesmo CPF é encontrada no primeiro acesso.
 - [ ] Em B, aba **Testar conexão**: o diagnóstico termina sem erro.
 
 ## 4. Login e consentimento

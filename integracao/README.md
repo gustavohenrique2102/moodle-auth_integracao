@@ -31,7 +31,7 @@ zip -r auth_integracao.zip integracao -x 'integracao/tests/*'
 
 1. **Plataformas parceiras** (Administração do site → Plugins → Autenticação → Plataformas parceiras): cadastre cada parceiro, a URL HTTPS e a direção (publicar, consultar ou ambas).
 2. **Aba "Como origem"** (aparece quando este Moodle publica usuários): publique os campos de perfil e as coortes elegíveis; cole o código de solicitação do destino para emitir um convite de uso único, válido por 10 minutos.
-3. **Aba "Como destino"** (aparece quando este Moodle consulta a parceira): solicite o pareamento, cole o convite, confirme, busque os campos da origem e preencha a tabela de mapeamento, uma linha por campo deste Moodle.
+3. **Aba "Como destino"** (aparece quando este Moodle consulta a parceira): solicite o pareamento, cole o convite, confirme, busque os campos da origem e preencha a tabela de mapeamento, uma linha por campo deste Moodle. Um campo de texto aceita qualquer campo da origem; um campo de lista aceita uma lista da origem, com equivalências, ou um valor padrão. Marque "Reconhecer a pessoa por este campo" no CPF para também encontrar contas já existentes por ele.
 4. **Limites e validade da credencial** (aba dentro de *Plataformas parceiras*): tentativas de entrada por endereço e por parceiro e validade do token.
 
 ## Suporte e segurança

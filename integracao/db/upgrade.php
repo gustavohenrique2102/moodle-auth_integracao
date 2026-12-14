@@ -424,5 +424,11 @@ function xmldb_auth_integracao_upgrade($oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120900, 'auth', 'integracao');
     }
 
+    if ($oldversion < 2026121400) {
+        // The affiliation row of the mapping table became an ordinary profile rule.
+        \auth_integracao\local\mapping_store::migrate_affiliation_rules();
+        upgrade_plugin_savepoint(true, 2026121400, 'auth', 'integracao');
+    }
+
     return true;
 }

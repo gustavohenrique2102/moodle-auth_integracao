@@ -67,7 +67,8 @@ class profile_mapping {
         $cpf = !empty($input['cpf']);
         if (
             !$local || !in_array($local['type'], ['text', 'menu'], true)
-            || ($sourceid && (!$remote || $remote['type'] !== $local['type']))
+            // A text field accepts any origin field; a list only accepts a list, matched option by option.
+            || ($sourceid && (!$remote || ($local['type'] === 'menu' && $remote['type'] !== 'menu')))
             || !in_array($fallback, ['ignore', 'default', 'declare'], true)
             || ($fallback === 'ignore' && !empty($local['required']))
             || ($fallback === 'default' && ($cpf || !empty($local['unique'])))

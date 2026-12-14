@@ -210,7 +210,7 @@ final class institutional_actions_test extends \advanced_testcase {
         foreach ([$institution, $menutarget, 0] as $selected) {
             $page = institutional_actions::page_data($this->partnerid, $selected, 'destination');
             $html = $renderer->institutional_page($page);
-            $this->assertStringContainsString('name="identifiersource"', $html);
+            $this->assertStringContainsString('name="rowidentifier[' . $this->docfield . ']"', $html);
             $this->assertStringContainsString('name="rowsource[' . $institution . ']"', $html);
             if ($selected === $menutarget) {
                 $this->assertStringContainsString('name="profilesource"', $html);
@@ -227,44 +227,131 @@ final class institutional_actions_test extends \advanced_testcase {
      * @param array $values Table values.
      */
     private function save_table(array $values): void {
-        $this->act('mapping', ['catalogue' => $this->revision()] + $values + [
-            'identifiersource' => 0, 'identifiertarget' => 0, 'affiliationsource' => 0, 'affiliationtarget' => 0,
-        ]);
+        $this->act('mapping', ['catalogue' => $this->revision()] + $values);
     }
 
     /**
-     * The identifier can be collected on this Moodle when the origin does not publish it.
+     * The row marked to recognise the person keeps the identifier storage; the list row becomes a profile rule.
      */
     public function test_table_collects_identifier_locally(): void {
         $this->save_table([
-            'identifiersource' => field_catalogue::LOCAL_COLLECTION_ID,
-            'identifiertarget' => $this->docfield,
-            'affiliationsource' => 202,
-            'affiliationtarget' => $this->afilfield,
+            'rowidentifier' => [$this->docfield => 1],
+            'rowsource' => [$this->docfield => 0, $this->afilfield => 202],
+            'rowfallback' => [$this->docfield => 'declare', $this->afilfield => 'declare'],
         ]);
         $mapping = connection::decode(connection::get($this->partnerid)->fieldmapping);
         $this->assertTrue($mapping['localcpf']);
         $this->assertSame($this->docfield, $mapping['fields']['targetcpf']['id']);
         $this->assertArrayNotHasKey('sourcecpf', $mapping['fields']);
-        $this->assertSame(202, $mapping['fields']['sourceaffiliation']['id']);
+        $this->assertArrayNotHasKey($this->docfield, $mapping['profile']);
+        $this->assertSame(202, $mapping['profile'][$this->afilfield]['source']['id']);
+        $this->assertArrayNotHasKey('targetaffiliation', $mapping['fields']);
     }
 
     /**
-     * Choosing where the identifier comes from without a local field gives a precise message.
+     * The identifier can come from an origin field of any type, and the row shows it.
      */
-    public function test_table_requires_identifier_target(): void {
-        $this->expectException(\moodle_exception::class);
-        $this->expectExceptionMessage(get_string('identifiertargetmissing', 'auth_integracao'));
-        $this->save_table(['identifiersource' => field_catalogue::LOCAL_COLLECTION_ID]);
+    public function test_table_takes_identifier_from_origin(): void {
+        global $PAGE;
+
+        $this->save_table([
+            'rowidentifier' => [$this->docfield => 1],
+            'rowsource' => [$this->docfield => 202],
+            'rowfallback' => [$this->docfield => 'declare'],
+        ]);
+        $mapping = connection::decode(connection::get($this->partnerid)->fieldmapping);
+        $this->assertSame(202, $mapping['fields']['sourcecpf']['id']);
+        $this->assertFalse($mapping['localcpf']);
+
+        $PAGE->set_url('/auth/integracao/institutional.php', ['id' => $this->partnerid]);
+        $html = $PAGE->get_renderer('auth_integracao')->institutional_page(
+            institutional_actions::page_data($this->partnerid, 0, 'destination'),
+        );
+        $this->assertMatchesRegularExpression(
+            '/name="rowidentifier\[' . $this->docfield . '\]"[^>]*checked/',
+            $html,
+        );
+        $this->assertMatchesRegularExpression(
+            '/name="rowsource\[' . $this->docfield . '\]">(<option [^>]*>[^<]*<\/option>)*'
+                . '<option selected="selected" value="202">/',
+            $html,
+        );
     }
 
     /**
-     * A local identifier field without an origin choice gives a precise message.
+     * Only one row can recognise the person.
+     */
+    public function test_table_accepts_one_identifier_row(): void {
+        $other = (int) $this->getDataGenerator()->create_custom_profile_field([
+            'datatype' => 'text', 'shortname' => 'otherdoc', 'name' => 'Other', 'param2' => 30, 'visible' => PROFILE_VISIBLE_NONE,
+        ])->id;
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('mappingidentifiermultiple', 'auth_integracao'));
+        $this->save_table([
+            'rowidentifier' => [$this->docfield => 1, $other => 1],
+            'rowsource' => [$this->docfield => 201, $other => 201],
+            'rowfallback' => [$this->docfield => 'declare', $other => 'declare'],
+        ]);
+    }
+
+    /**
+     * A row marked to recognise the person needs an origin field or collection on this Moodle.
      */
     public function test_table_requires_identifier_source(): void {
         $this->expectException(\moodle_exception::class);
         $this->expectExceptionMessage(get_string('identifiersourcemissing', 'auth_integracao'));
-        $this->save_table(['identifiertarget' => $this->docfield]);
+        $this->save_table([
+            'rowidentifier' => [$this->docfield => 1],
+            'rowsource' => [$this->docfield => 0],
+            'rowfallback' => [$this->docfield => 'ignore'],
+        ]);
+    }
+
+    /**
+     * A text field accepts any origin field; a list field only accepts a list.
+     */
+    public function test_table_matches_text_with_any_origin_field(): void {
+        $this->save_table(['rowsource' => [$this->docfield => 202], 'rowfallback' => [$this->docfield => 'ignore']]);
+        $mapping = connection::decode(connection::get($this->partnerid)->fieldmapping);
+        $this->assertSame(202, $mapping['profile'][$this->docfield]['source']['id']);
+
+        try {
+            $this->save_table(['rowsource' => [$this->afilfield => 201], 'rowfallback' => [$this->afilfield => 'ignore']]);
+            $this->fail('A list field must not take a text field from the origin.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('mappingrowinvalid', $error->errorcode);
+        }
+    }
+
+    /**
+     * The affiliation row of earlier versions becomes an ordinary profile rule on upgrade.
+     */
+    public function test_upgrade_turns_affiliation_into_a_profile_rule(): void {
+        global $DB;
+
+        $mapping = [
+            'fields' => [
+                'targetaffiliation' => ['id' => $this->afilfield, 'shortname' => 'afil', 'type' => 'menu'],
+                'sourceaffiliation' => ['id' => 202, 'shortname' => 'role', 'type' => 'menu'],
+            ],
+            'localcpf' => false,
+            'localaffiliation' => false,
+            'defaultaffiliation' => '',
+            'options' => [['source' => 'Professor', 'target' => 'Teacher']],
+        ];
+        $DB->set_field('auth_integracao_connection', 'fieldmapping', json_encode($mapping), ['partnerid' => $this->partnerid]);
+        $DB->set_field('auth_integracao_partner', 'targetaffiliation', 'afil', ['id' => $this->partnerid]);
+
+        \auth_integracao\local\mapping_store::migrate_affiliation_rules();
+
+        $saved = connection::decode(connection::get($this->partnerid)->fieldmapping);
+        $rule = $saved['profile'][$this->afilfield];
+        $this->assertSame(202, $rule['source']['id']);
+        $this->assertSame('declare', $rule['fallback']);
+        $this->assertSame([['source' => 'Professor', 'target' => 'Teacher']], $rule['options']);
+        $this->assertArrayNotHasKey('targetaffiliation', $saved['fields']);
+        $this->assertTrue($saved['profilemode']);
+        $this->assertNull($DB->get_field('auth_integracao_partner', 'targetaffiliation', ['id' => $this->partnerid]));
     }
 
     /**
@@ -321,19 +408,21 @@ final class institutional_actions_test extends \advanced_testcase {
     }
 
     /**
-     * The table explains why a text field cannot store the identifier.
+     * A field visible to other people cannot recognise the person, so its row has no checkbox.
      */
-    public function test_table_explains_ineligible_identifier_fields(): void {
+    public function test_table_offers_identifier_only_on_eligible_fields(): void {
         global $PAGE;
 
-        $this->getDataGenerator()->create_custom_profile_field([
+        $public = (int) $this->getDataGenerator()->create_custom_profile_field([
             'datatype' => 'text', 'shortname' => 'publicdoc', 'name' => 'Public document', 'param2' => 30, 'visible' => 2,
-        ]);
+        ])->id;
         $PAGE->set_url('/auth/integracao/institutional.php', ['id' => $this->partnerid]);
         $html = $PAGE->get_renderer('auth_integracao')->institutional_page(
             institutional_actions::page_data($this->partnerid, 0, 'destination'),
         );
         $this->assertStringContainsString('Public document', $html);
+        $this->assertStringNotContainsString('name="rowidentifier[' . $public . ']"', $html);
+        $this->assertStringContainsString('name="rowidentifier[' . $this->docfield . ']"', $html);
         $this->assertStringContainsString(get_string('mappingalwayssent', 'auth_integracao'), $html);
         $this->assertStringContainsString('name="rowsource[-102]"', $html);
     }

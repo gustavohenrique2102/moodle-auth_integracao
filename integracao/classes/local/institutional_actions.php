@@ -212,10 +212,7 @@ final class institutional_actions {
                     $link->remotecatalogue,
                     $link->fieldmapping ?? null,
                     self::table_mapping($record, $catalogue, $mapping, $localfields, $profiletargets, [
-                        'identifiersource' => optional_param('identifiersource', 0, PARAM_INT),
-                        'identifiertarget' => optional_param('identifiertarget', 0, PARAM_INT),
-                        'affiliationsource' => optional_param('affiliationsource', 0, PARAM_INT),
-                        'affiliationtarget' => optional_param('affiliationtarget', 0, PARAM_INT),
+                        'rowidentifier' => optional_param_array('rowidentifier', [], PARAM_BOOL),
                         'rowsource' => optional_param_array('rowsource', [], PARAM_INT),
                         'rowfallback' => optional_param_array('rowfallback', [], PARAM_ALPHA),
                         'rowdefault' => optional_param_array('rowdefault', [], PARAM_RAW),
@@ -309,8 +306,9 @@ final class institutional_actions {
     /**
      * Builds a complete mapping from the single equivalence table.
      *
-     * The identifier and affiliation rows keep their dedicated storage; every other destination field becomes a
-     * profile rule. Saved menu equivalences survive while the chosen origin field stays the same.
+     * Every destination field is one row. The row marked to recognise the person keeps the dedicated identifier
+     * storage; every other row becomes a profile rule. Saved menu equivalences survive while the chosen origin field
+     * stays the same.
      *
      * @param \stdClass $record Partner record.
      * @param array $catalogue Fields published by the origin.
@@ -328,40 +326,33 @@ final class institutional_actions {
         array $profiletargets,
         array $input,
     ): array {
-        foreach (['identifier' => 'cpf', 'affiliation' => 'affiliation'] as $row => $purpose) {
-            $source = (int) $input[$row . 'source'];
-            $target = (int) $input[$row . 'target'];
-            if ($source && !$target) {
-                throw new moodle_exception($row . 'targetmissing', 'auth_integracao');
-            }
-            if ($target && !$source) {
-                throw new moodle_exception($row . 'sourcemissing', 'auth_integracao');
+        $marked = array_keys(array_filter($input['rowidentifier'] ?? []));
+        if (count($marked) > 1) {
+            throw new moodle_exception('mappingidentifiermultiple', 'auth_integracao');
+        }
+        $identifierid = (int) ($marked[0] ?? 0);
+        $identifiersource = 0;
+        if ($identifierid) {
+            $identifiersource = (int) ($input['rowsource'][$identifierid] ?? 0);
+            if (!$identifiersource) {
+                if (($input['rowfallback'][$identifierid] ?? '') !== 'declare') {
+                    throw new moodle_exception('identifiersourcemissing', 'auth_integracao');
+                }
+                $identifiersource = field_catalogue::LOCAL_COLLECTION_ID;
             }
         }
         $parsed = field_catalogue::select_fields(
-            [
-                'sourcecpf' => (int) $input['identifiersource'],
-                'targetcpf' => (int) $input['identifiertarget'],
-                'sourceaffiliation' => (int) $input['affiliationsource'],
-                'targetaffiliation' => (int) $input['affiliationtarget'],
-            ],
+            ['sourcecpf' => $identifiersource, 'targetcpf' => $identifierid],
             $catalogue,
             $localfields,
             $record->targetcpfformat,
             $record->identifiertype ?? 'br_cpf',
         );
         $fields = $parsed['fields'];
-        $sameaffiliation = ($fields['sourceaffiliation']['id'] ?? null) === ($mapping['fields']['sourceaffiliation']['id'] ?? null)
-            && ($fields['targetaffiliation']['id'] ?? null) === ($mapping['fields']['targetaffiliation']['id'] ?? null)
-            && $parsed['localaffiliation'] === !empty($mapping['localaffiliation']);
 
         $rules = [];
         $previous = $mapping['profile'] ?? [];
-        $reserved = [
-            (int) ($fields['targetcpf']['id'] ?? 0),
-            (int) ($fields['targetaffiliation']['id'] ?? 0),
-            (int) ($record->originfieldid ?? 0),
-        ];
+        $reserved = [$identifierid, (int) ($record->originfieldid ?? 0)];
         foreach ($profiletargets as $targetid => $target) {
             if (in_array((int) $targetid, $reserved, true)) {
                 continue;
@@ -409,9 +400,9 @@ final class institutional_actions {
         return [
             'fields' => $fields,
             'localcpf' => $parsed['localcpf'],
-            'localaffiliation' => $parsed['localaffiliation'],
-            'defaultaffiliation' => $sameaffiliation && $parsed['localaffiliation'] ? ($mapping['defaultaffiliation'] ?? '') : '',
-            'options' => $sameaffiliation && !$parsed['localaffiliation'] ? ($mapping['options'] ?? []) : [],
+            'localaffiliation' => false,
+            'defaultaffiliation' => '',
+            'options' => [],
             'profile' => $rules,
             'profilemode' => $rules || !$identifierset || !empty($mapping['profilemode']),
         ];

@@ -173,6 +173,50 @@ class mapping_store {
     }
 
     /**
+     * Turn the dedicated affiliation mapping of earlier versions into an ordinary profile rule.
+     *
+     * The rule keeps the same field, origin field and equivalences. Values the origin does not send, or that have no
+     * equivalence, are asked of the person, or take the saved default when one was configured.
+     */
+    public static function migrate_affiliation_rules(): void {
+        global $DB;
+
+        $links = $DB->get_recordset_select('auth_integracao_connection', 'fieldmapping IS NOT NULL');
+        try {
+            foreach ($links as $link) {
+                $mapping = connection::decode($link->fieldmapping);
+                $target = $mapping['fields']['targetaffiliation'] ?? null;
+                if (!$target) {
+                    continue;
+                }
+                $partner = $DB->get_record('auth_integracao_partner', ['id' => $link->partnerid]);
+                $default = !empty($mapping['localaffiliation']) ? (string) ($mapping['defaultaffiliation'] ?? '') : '';
+                $mapping['profile'][(int) $target['id']] ??= [
+                    'target' => $target,
+                    'source' => empty($mapping['localaffiliation']) ? ($mapping['fields']['sourceaffiliation'] ?? null) : null,
+                    'fallback' => $default !== '' ? 'default' : 'declare',
+                    'default' => $default,
+                    'options' => empty($mapping['localaffiliation']) ? ($mapping['options'] ?? []) : [],
+                    'cpf' => false,
+                ];
+                unset($mapping['fields']['targetaffiliation'], $mapping['fields']['sourceaffiliation']);
+                $mapping['localaffiliation'] = false;
+                $mapping['defaultaffiliation'] = '';
+                $mapping['options'] = [];
+                $mapping['profilemode'] = true;
+                $link->fieldmapping = json_encode($mapping, JSON_THROW_ON_ERROR);
+                $DB->set_field('auth_integracao_connection', 'fieldmapping', $link->fieldmapping, ['id' => $link->id]);
+                if ($partner) {
+                    self::sync_partner_mapping($partner, $mapping);
+                    $DB->update_record('auth_integracao_partner', $partner);
+                }
+            }
+        } finally {
+            $links->close();
+        }
+    }
+
+    /**
      * Keep the login configuration in sync with the catalogue mappings.
      *
      * @param \stdClass $partner Partner settings to update.

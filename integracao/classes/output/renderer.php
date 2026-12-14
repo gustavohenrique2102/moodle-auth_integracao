@@ -16,10 +16,8 @@
 
 namespace auth_integracao\output;
 
-use auth_integracao\local\affiliation_mapping;
 use auth_integracao\local\connection;
 use auth_integracao\local\field_catalogue;
-use auth_integracao\local\identifier\registry;
 use auth_integracao\local\institutional_actions;
 use auth_integracao\local\partner_login;
 use auth_integracao\local\partner_origin;
@@ -488,8 +486,6 @@ class renderer extends plugin_renderer_base {
         $rules = $mapping['profile'] ?? [];
         $revision = hash('sha256', serialize([$p->link->remotecatalogue, $p->link->fieldmapping ?? null]));
         $notsent = [0 => get_string('mappingnotsent', 'auth_integracao')];
-        $collect = [field_catalogue::LOCAL_COLLECTION_ID => get_string('localcollectionoption', 'auth_integracao')];
-        $unused = [0 => get_string('mappingunused', 'auth_integracao')];
         $dash = html_writer::span('—', 'text-muted');
 
         $o = $this->output->heading(get_string('profilemapping', 'auth_integracao'), 4, 'mt-4');
@@ -519,81 +515,21 @@ class renderer extends plugin_renderer_base {
             ];
         }
 
-        // Identifier row.
+        // A text field can also recognise the person, such as a CPF field kept hidden from other users.
         $type = $record->identifiertype ?? 'br_cpf';
-        $minlength = registry::get($type)->min_length($record->targetcpfformat);
-        $eligible = [];
-        $ineligible = [];
+        $identifierid = (int) ($mapping['fields']['targetcpf']['id'] ?? 0);
+        $identifiers = [];
         foreach ($localfields as $field) {
-            if ($field['type'] !== 'text' || $field['id'] < 0) {
-                continue;
-            }
-            if (partner_login::target_cpf_field($field['shortname'], $record->targetcpfformat, $type)) {
-                $eligible[$field['id']] = $field;
-            } else {
-                $ineligible[] = $field['label'];
+            if (
+                $field['type'] === 'text' && $field['id'] > 0
+                && partner_login::target_cpf_field($field['shortname'], $record->targetcpfformat, $type)
+            ) {
+                $identifiers[(int) $field['id']] = true;
             }
         }
-        $identifierlabel = get_string('mappingidentifierrow', 'auth_integracao');
-        $cell = $this->table_select(
-            'identifiertarget',
-            $unused + self::field_choices($eligible),
-            $mapping['fields']['targetcpf']['id'] ?? 0,
-            $identifierlabel,
-        );
-        if (!$eligible) {
-            $cell .= html_writer::div(
-                s(get_string('mappingidentifiernone', 'auth_integracao', $minlength)),
-                'form-text text-danger',
-            );
-        } else if ($ineligible) {
-            $cell .= html_writer::div(s(get_string('mappingidentifierineligible', 'auth_integracao', (object) [
-                'min' => $minlength,
-                'fields' => implode(', ', $ineligible),
-            ])), 'form-text');
-        }
-        $table->data[] = [
-            html_writer::div(s($identifierlabel), 'fw-semibold mb-1') . $cell,
-            $this->table_select(
-                'identifiersource',
-                $unused + $collect + self::field_choices(array_filter($catalogue, static fn($f) => $f['type'] === 'text')),
-                !empty($mapping['localcpf']) ? field_catalogue::LOCAL_COLLECTION_ID : ($mapping['fields']['sourcecpf']['id'] ?? 0),
-                get_string('sourcecpf', 'auth_integracao'),
-            ),
-            $dash,
-            $dash,
-        ];
-
-        // Affiliation row.
-        $affiliationlabel = get_string('mappingaffiliationrow', 'auth_integracao');
-        $menus = array_filter(
-            $localfields,
-            static fn($f) => $f['type'] === 'menu' && $f['id'] > 0
-                && (int) $f['id'] !== (int) ($record->originfieldid ?? 0)
-                && affiliation_mapping::target_field($f['shortname']) !== null,
-        );
-        $table->data[] = [
-            html_writer::div(s($affiliationlabel), 'fw-semibold mb-1') . $this->table_select(
-                'affiliationtarget',
-                $unused + self::field_choices($menus),
-                $mapping['fields']['targetaffiliation']['id'] ?? 0,
-                $affiliationlabel,
-            ),
-            $this->table_select(
-                'affiliationsource',
-                $unused + $collect + self::field_choices(array_filter($catalogue, static fn($f) => $f['type'] === 'menu')),
-                !empty($mapping['localaffiliation'])
-                    ? field_catalogue::LOCAL_COLLECTION_ID
-                    : ($mapping['fields']['sourceaffiliation']['id'] ?? 0),
-                get_string('sourceaffiliation', 'auth_integracao'),
-            ),
-            s(get_string('mappingaffiliationnext', 'auth_integracao')),
-            $dash,
-        ];
 
         // Every other field of this Moodle.
         $reserved = [
-            (int) ($mapping['fields']['targetcpf']['id'] ?? 0),
             (int) ($mapping['fields']['targetaffiliation']['id'] ?? 0),
             (int) ($record->originfieldid ?? 0),
         ];
@@ -602,14 +538,28 @@ class renderer extends plugin_renderer_base {
         foreach ($targets as $targetid => $target) {
             $rule = $rules[$targetid] ?? null;
             $label = $target['label'];
-            $sources = array_filter($catalogue, static fn($f) => $f['type'] === $target['type']);
+            $isidentifier = (int) $targetid === $identifierid;
+            if ($isidentifier) {
+                // The identifier keeps its dedicated storage; show it as an ordinary row.
+                $rule = [
+                    'source' => $mapping['fields']['sourcecpf'] ?? null,
+                    'fallback' => 'declare',
+                ];
+            }
+            // A text field accepts any origin field; a list only accepts a list, matched option by option.
+            $sources = $target['type'] === 'menu'
+                ? array_filter($catalogue, static fn($f) => $f['type'] === 'menu')
+                : $catalogue;
             $fallbacks = [
                 'ignore' => get_string('profilefallbackignore', 'auth_integracao'),
                 'default' => get_string('profilefallbackdefault', 'auth_integracao'),
                 'declare' => get_string('profilefallbackdeclare', 'auth_integracao'),
             ];
-            if (!empty($target['required'])) {
+            if (!empty($target['required']) || $isidentifier) {
                 unset($fallbacks['ignore']);
+            }
+            if ($isidentifier) {
+                unset($fallbacks['default']);
             }
             $fallback = $rule['fallback'] ?? (empty($target['required']) ? 'ignore' : 'declare');
             if ($target['type'] === 'menu') {
@@ -652,17 +602,33 @@ class renderer extends plugin_renderer_base {
             if (!empty($target['required'])) {
                 $name .= ' ' . html_writer::span(s(get_string('mappingrequired', 'auth_integracao')), 'badge text-bg-secondary');
             }
-            $table->data[] = [
-                $name,
-                $sourcecell,
-                $this->table_select(
-                    "rowfallback[$targetid]",
-                    $fallbacks,
-                    $fallback,
-                    get_string('mappingcolumnfallback', 'auth_integracao') . ': ' . $label,
-                ),
-                $defaultcell,
-            ];
+            if (isset($identifiers[(int) $targetid])) {
+                $checkboxid = 'institutional-rowidentifier-' . $targetid;
+                $name .= html_writer::div(
+                    html_writer::checkbox(
+                        "rowidentifier[$targetid]",
+                        1,
+                        $isidentifier,
+                        get_string('mappingidentifiercheckbox', 'auth_integracao'),
+                        ['id' => $checkboxid, 'class' => 'form-check-input me-1'],
+                        ['class' => 'form-check-label small'],
+                    ),
+                    'form-check mt-1',
+                );
+            }
+            if ($isidentifier) {
+                $defaultcell = $dash;
+            }
+            $fallbackcell = $this->table_select(
+                "rowfallback[$targetid]",
+                $fallbacks,
+                $fallback,
+                get_string('mappingcolumnfallback', 'auth_integracao') . ': ' . $label,
+            );
+            if ($isidentifier || isset($identifiers[(int) $targetid])) {
+                $fallbackcell .= html_writer::div(s(get_string('mappingidentifierfallback', 'auth_integracao')), 'form-text');
+            }
+            $table->data[] = [$name, $sourcecell, $fallbackcell, $defaultcell];
         }
 
         self::label_cells($table);

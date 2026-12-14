@@ -195,7 +195,8 @@ class field_catalogue {
             }
 
             $remote = $source[$remoteid] ?? null;
-            if (($remote['type'] ?? null) !== $type) {
+            // Any origin field can fill the identifier, whatever add-on stores it; a list is matched as a list.
+            if (!$remote || ($type === 'menu' && $remote['type'] !== 'menu')) {
                 throw new \moodle_exception('mappinginvalid', 'auth_integracao');
             }
             $fields['source' . $purpose] = array_intersect_key($remote, array_flip(['id', 'shortname', 'type']));
