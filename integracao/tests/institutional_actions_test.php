@@ -408,9 +408,9 @@ final class institutional_actions_test extends \advanced_testcase {
     }
 
     /**
-     * A field visible to other people cannot recognise the person, so its row has no checkbox.
+     * Every text field offers the checkbox, and a field visible to other people is refused with the reason.
      */
-    public function test_table_offers_identifier_only_on_eligible_fields(): void {
+    public function test_table_explains_ineligible_identifier_field(): void {
         global $PAGE;
 
         $public = (int) $this->getDataGenerator()->create_custom_profile_field([
@@ -421,8 +421,23 @@ final class institutional_actions_test extends \advanced_testcase {
             institutional_actions::page_data($this->partnerid, 0, 'destination'),
         );
         $this->assertStringContainsString('Public document', $html);
-        $this->assertStringNotContainsString('name="rowidentifier[' . $public . ']"', $html);
+        $this->assertStringContainsString('name="rowidentifier[' . $public . ']"', $html);
         $this->assertStringContainsString('name="rowidentifier[' . $this->docfield . ']"', $html);
+
+        try {
+            $this->save_table([
+                'rowidentifier' => [$public => 1],
+                'rowsource' => [$public => 201],
+                'rowfallback' => [$public => 'declare'],
+            ]);
+            $this->fail('A field visible to other people must not recognise the person.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('mappingidentifierineligible', $error->errorcode);
+            $this->assertStringContainsString(
+                '"Public document"',
+                institutional_actions::error_message($error, 'mapping'),
+            );
+        }
         $this->assertStringContainsString(get_string('mappingalwayssent', 'auth_integracao'), $html);
         $this->assertStringContainsString('name="rowsource[-102]"', $html);
     }

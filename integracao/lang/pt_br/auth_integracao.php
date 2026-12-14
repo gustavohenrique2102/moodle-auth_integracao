@@ -165,6 +165,7 @@ $string['mappingequivalences'] = 'Definir equivalências das opções';
 $string['mappingequivalencesof'] = 'Equivalências: {$a}';
 $string['mappingidentifiercheckbox'] = 'Reconhecer a pessoa por este campo';
 $string['mappingidentifierfallback'] = 'Quando este campo reconhece a pessoa e vem da origem, a entrada é recusada se a origem enviar vazio ou inválido.';
+$string['mappingidentifierineligible'] = 'O campo "{$a->field}" não pode reconhecer a pessoa. Nas configurações do campo de perfil, deixe-o oculto ou visível só para o próprio usuário, com tamanho máximo de pelo menos {$a->min} caracteres.';
 $string['mappingidentifiermultiple'] = 'Marque só um campo para reconhecer a pessoa.';
 $string['mappinginvalid'] = 'Selecione os campos correspondentes na origem e no destino e revise as equivalências.';
 $string['mappingnotsent'] = 'Não enviado pela origem';

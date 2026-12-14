@@ -163,6 +163,7 @@ $string['mappingequivalences'] = 'Set option equivalences';
 $string['mappingequivalencesof'] = 'Equivalences: {$a}';
 $string['mappingidentifiercheckbox'] = 'Recognise the person by this field';
 $string['mappingidentifierfallback'] = 'When this field recognises the person and comes from the origin, sign-in is refused if the origin sends it empty or invalid.';
+$string['mappingidentifierineligible'] = 'The field "{$a->field}" cannot recognise the person. In the profile field settings, make it hidden or visible only to the user, and let it hold at least {$a->min} characters.';
 $string['mappingidentifiermultiple'] = 'Mark only one field to recognise the person.';
 $string['mappinginvalid'] = 'Select valid source and local fields and review the option equivalences.';
 $string['mappingnotsent'] = 'Not sent by the origin';

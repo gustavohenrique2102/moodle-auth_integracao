@@ -333,6 +333,17 @@ final class institutional_actions {
         $identifierid = (int) ($marked[0] ?? 0);
         $identifiersource = 0;
         if ($identifierid) {
+            $type = $record->identifiertype ?? 'br_cpf';
+            $local = $localfields[$identifierid] ?? null;
+            if (
+                !$local || $local['type'] !== 'text'
+                || !partner_login::target_cpf_field($local['shortname'], $record->targetcpfformat, $type)
+            ) {
+                throw new moodle_exception('mappingidentifierineligible', 'auth_integracao', '', (object) [
+                    'field' => $local['label'] ?? '',
+                    'min' => identifier\registry::get($type)->min_length($record->targetcpfformat),
+                ]);
+            }
             $identifiersource = (int) ($input['rowsource'][$identifierid] ?? 0);
             if (!$identifiersource) {
                 if (($input['rowfallback'][$identifierid] ?? '') !== 'declare') {
@@ -448,6 +459,10 @@ final class institutional_actions {
             $param = match ($error->errorcode) {
                 'connectionnetwork', 'connectionhttpstatus' => (int) $error->a,
                 'profilemappingrequired', 'mappingrowinvalid' => (string) $error->a,
+                'mappingidentifierineligible' => (object) [
+                    'field' => (string) ($error->a->field ?? ''),
+                    'min' => (int) ($error->a->min ?? 0),
+                ],
                 default => null,
             };
             return get_string($error->errorcode, 'auth_integracao', $param);

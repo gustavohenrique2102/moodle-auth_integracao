@@ -515,15 +515,11 @@ class renderer extends plugin_renderer_base {
             ];
         }
 
-        // A text field can also recognise the person, such as a CPF field kept hidden from other users.
-        $type = $record->identifiertype ?? 'br_cpf';
+        // Any custom text field, whatever its name, can also recognise the person; saving checks it is eligible.
         $identifierid = (int) ($mapping['fields']['targetcpf']['id'] ?? 0);
         $identifiers = [];
         foreach ($localfields as $field) {
-            if (
-                $field['type'] === 'text' && $field['id'] > 0
-                && partner_login::target_cpf_field($field['shortname'], $record->targetcpfformat, $type)
-            ) {
+            if ($field['type'] === 'text' && $field['id'] > 0) {
                 $identifiers[(int) $field['id']] = true;
             }
         }
@@ -625,7 +621,7 @@ class renderer extends plugin_renderer_base {
                 $fallback,
                 get_string('mappingcolumnfallback', 'auth_integracao') . ': ' . $label,
             );
-            if ($isidentifier || isset($identifiers[(int) $targetid])) {
+            if ($isidentifier) {
                 $fallbackcell .= html_writer::div(s(get_string('mappingidentifierfallback', 'auth_integracao')), 'form-text');
             }
             $table->data[] = [$name, $sourcecell, $fallbackcell, $defaultcell];
