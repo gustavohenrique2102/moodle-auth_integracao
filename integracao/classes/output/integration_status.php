@@ -16,6 +16,7 @@
 
 namespace auth_integracao\output;
 
+use auth_integracao\local\connection;
 use renderable;
 use renderer_base;
 use templatable;
@@ -47,11 +48,19 @@ class integration_status implements renderable, templatable {
      * @return array
      */
     public function export_for_template(renderer_base $output): array {
-        global $CFG;
+        global $CFG, $SITE;
 
+        $local = [
+            'name' => format_string($SITE->fullname, true, ['context' => \context_system::instance(), 'escape' => false]),
+            'url' => $CFG->wwwroot,
+            'local' => true,
+        ];
+        $partner = ['name' => $this->page->record->name, 'url' => $this->page->record->baseurl, 'local' => false];
+        $issource = $this->page->side === 'source';
         return [
-            'localurl' => $CFG->wwwroot,
-            'partnerurl' => $this->page->record->baseurl,
+            'source' => $issource ? $local : $partner,
+            'destination' => $issource ? $partner : $local,
+            'paired' => $issource ? connection::is_published($this->page->link) : !empty($this->page->link->remotetoken),
         ];
     }
 }

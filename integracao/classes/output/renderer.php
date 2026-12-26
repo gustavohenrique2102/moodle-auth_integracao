@@ -22,6 +22,7 @@ use auth_integracao\local\institutional_actions;
 use auth_integracao\local\partner_login;
 use auth_integracao\local\partner_origin;
 use auth_integracao\local\profile_mapping;
+use auth_integracao\local\review;
 use core\output\notification;
 use html_table;
 use html_writer;
@@ -55,7 +56,14 @@ class renderer extends plugin_renderer_base {
             $o .= $this->publication_section($p);
         } else if ($p->side === 'destination') {
             $o .= $this->output->heading(get_string('institutionalconsultation', 'auth_integracao'), 3);
-            $o .= $this->steps('destination', 4);
+            $pending = !empty($p->link->requestverifier) && ($p->link->challengeuntil ?? 0) > time();
+            $paired = !empty($p->link->remotetoken);
+            $o .= $this->steps('destination', [
+                $paired || $pending,
+                $paired,
+                isset($p->link->remotecatalogue),
+                !empty($p->link->fieldmapping),
+            ]);
             $o .= $this->pairing_block($p);
             if (isset($p->link->remotecatalogue)) {
                 $o .= $this->catalogue_table($p);
@@ -70,22 +78,259 @@ class renderer extends plugin_renderer_base {
     }
 
     /**
-     * Renders the introduction and numbered steps of one role.
+     * Renders the introduction and numbered steps of one role, marking what is done and what comes next.
      *
      * @param string $side 'source' or 'destination'.
-     * @param int $count Number of steps.
+     * @param bool[] $done Whether each step is complete.
      * @return string
      */
-    protected function steps(string $side, int $count): string {
-        $items = [];
-        for ($i = 1; $i <= $count; $i++) {
-            $items[] = s(get_string($side . 'step' . $i, 'auth_integracao'));
+    protected function steps(string $side, array $done): string {
+        if (!in_array(false, $done, true)) {
+            return html_writer::tag('p', s(get_string('stepsdone', 'auth_integracao')), ['class' => 'text-success fw-semibold']);
+        }
+        $items = '';
+        $next = array_search(false, $done, true);
+        foreach ($done as $index => $complete) {
+            $state = $complete ? 'done' : ($index === $next ? 'current' : 'waiting');
+            $label = $state === 'waiting' ? '' : html_writer::span(
+                s(get_string('step' . $state, 'auth_integracao')),
+                'badge ms-1 ' . ($complete ? 'text-bg-success' : 'text-bg-primary'),
+            );
+            $items .= html_writer::tag(
+                'li',
+                s(get_string($side . 'step' . ($index + 1), 'auth_integracao')) . $label,
+                ['class' => 'auth-integracao-step-' . $state, 'aria-current' => $state === 'current' ? 'step' : null],
+            );
         }
         return html_writer::div(
             html_writer::tag('p', s(get_string($side . 'intro', 'auth_integracao')), ['class' => 'mb-2'])
-                . html_writer::alist($items, ['class' => 'mb-0 ps-4'], 'ol'),
-            'auth-integracao-steps',
+                . html_writer::tag('ol', $items, ['class' => 'mb-0 ps-4']),
+            'auth-integracao-panel mb-4',
         );
+    }
+
+    /**
+     * Renders a code to hand to the other administrator, with a copy button.
+     *
+     * @param string $id Element id.
+     * @param string $label String identifier of the label.
+     * @param string $code Code to copy.
+     * @param string $help String identifier of the instructions.
+     * @return string
+     */
+    protected function code_box(string $id, string $label, string $code, string $help): string {
+        $this->page->requires->js_call_amd('core/copy_to_clipboard');
+        return html_writer::div(
+            $this->form_label(get_string($label, 'auth_integracao'), $id)
+                . html_writer::tag('textarea', s($code), [
+                    'id' => $id,
+                    'class' => 'form-control font-monospace mb-2',
+                    'rows' => 3,
+                    'readonly' => 'readonly',
+                    'aria-describedby' => $id . '-help',
+                ])
+                . html_writer::tag('button', s(get_string('copycode', 'auth_integracao')), [
+                    'type' => 'button',
+                    'class' => 'btn btn-primary mb-2',
+                    'data-action' => 'copytoclipboard',
+                    'data-clipboard-target' => '#' . $id,
+                ])
+                . html_writer::tag('p', s(get_string($help, 'auth_integracao')), ['id' => $id . '-help', 'class' => 'mb-0']),
+            'auth-integracao-panel my-3',
+        );
+    }
+
+    /**
+     * Renders the result of a connection test in plain words, with the technical report folded below.
+     *
+     * @param array $report Redacted diagnostic.
+     * @return string
+     */
+    public function diagnostic_report(array $report): string {
+        $manager = get_string_manager();
+        if (!empty($report['ok'])) {
+            $o = $this->output->notification(
+                get_string('testok', 'auth_integracao', (int) ($report['published_field_count'] ?? 0)),
+                notification::NOTIFY_SUCCESS,
+                false,
+            );
+            if (empty($report['enabled_for_login'])) {
+                $o .= $this->output->notification(
+                    get_string('connectionrepairequired', 'auth_integracao'),
+                    notification::NOTIFY_WARNING,
+                    false,
+                );
+            }
+        } else {
+            $code = (string) ($report['error_code'] ?? '');
+            $transport = $report['requests']['catalogue'] ?? [];
+            $detail = $code === 'connectionhttpstatus' ? ($transport['http_status'] ?? '') : ($transport['curl_errno'] ?? '');
+            $o = $this->output->notification(
+                $manager->string_exists($code, 'auth_integracao')
+                    ? get_string($code, 'auth_integracao', $detail)
+                    : get_string('connectionremote', 'auth_integracao'),
+                notification::NOTIFY_ERROR,
+                false,
+            );
+        }
+        $json = json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+        return $o . html_writer::tag(
+            'details',
+            html_writer::tag('summary', s(get_string('testdetails', 'auth_integracao')))
+                . html_writer::tag('pre', s($json), [
+                    'id' => 'auth-integracao-diagnostic',
+                    'class' => 'border rounded p-3 mt-2 text-wrap text-break',
+                ]),
+            ['class' => 'mb-3'],
+        );
+    }
+
+    /**
+     * Renders a one-button form of the linked accounts page.
+     *
+     * @param moodle_url $url Page to return to.
+     * @param string $action Action name.
+     * @param int $item Record the action applies to.
+     * @param string $class Button CSS class.
+     * @param string $person Name used in the accessible label.
+     * @return string
+     */
+    protected function account_action(moodle_url $url, string $action, int $item, string $class, string $person): string {
+        $label = get_string('account' . $action, 'auth_integracao');
+        $o = html_writer::start_tag('form', ['method' => 'post', 'action' => $url->out(false), 'class' => 'd-inline-block']);
+        foreach (['sesskey' => sesskey(), 'action' => $action, 'item' => $item] as $name => $value) {
+            $o .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
+        }
+        return $o . html_writer::tag('button', s($label), [
+            'type' => 'submit',
+            'class' => 'btn btn-sm ' . $class,
+            'aria-label' => $label . ': ' . $person,
+        ]) . html_writer::end_tag('form');
+    }
+
+    /**
+     * Renders the refused sign-ins that wait for the administrator.
+     *
+     * @param \stdClass[] $reviews Pending entries.
+     * @param moodle_url $url Page the actions return to.
+     * @return string
+     */
+    public function pending_reviews(array $reviews, moodle_url $url): string {
+        if (!$reviews) {
+            return '';
+        }
+        $o = $this->output->heading(get_string('reviewheading', 'auth_integracao'), 3);
+        $o .= html_writer::tag('p', s(get_string('reviewintro', 'auth_integracao')));
+        foreach ($reviews as $review) {
+            $user = \core_user::get_user($review->userid);
+            if (!$user) {
+                continue;
+            }
+            $name = fullname($user);
+            $links = [html_writer::link(
+                new moodle_url('/user/editadvanced.php', ['id' => $user->id]),
+                s(get_string('reviewprofile', 'auth_integracao', $name)),
+            )];
+            $other = $review->otheruserid ? \core_user::get_user($review->otheruserid) : false;
+            if ($other) {
+                $links[] = html_writer::link(
+                    new moodle_url('/user/editadvanced.php', ['id' => $other->id]),
+                    s(get_string('reviewprofile', 'auth_integracao', fullname($other) . ' (' . $other->email . ')')),
+                );
+            }
+            $actions = '';
+            if (in_array($review->reason, review::RELINKABLE, true)) {
+                $actions .= $this->account_action($url, 'relink', (int) $review->id, 'btn-primary', $name);
+            }
+            $actions .= $this->account_action($url, 'dismiss', (int) $review->id, 'btn-outline-secondary', $name);
+            $o .= html_writer::div(
+                html_writer::div(
+                    html_writer::span(s($name), 'fw-semibold') . ' ' . html_writer::span(s($user->email), 'text-muted'),
+                    'text-break',
+                )
+                . html_writer::div(s(get_string('reviewreason_' . $review->reason, 'auth_integracao')), 'fw-semibold mt-1')
+                . html_writer::div(s(get_string('reviewhelp_' . $review->reason, 'auth_integracao')))
+                . html_writer::div(s(get_string('reviewattempts', 'auth_integracao', (object) [
+                    'attempts' => $review->attempts,
+                    'time' => userdate($review->timemodified, get_string('strftimedatetimeshort', 'langconfig')),
+                ])), 'small text-muted mb-2')
+                . html_writer::alist($links, ['class' => 'list-unstyled mb-2'])
+                . html_writer::div($actions, 'd-flex flex-wrap gap-2'),
+                'auth-integracao-panel auth-integracao-attention mb-3',
+            );
+        }
+        return $o;
+    }
+
+    /**
+     * Renders the search and the table of linked accounts.
+     *
+     * @param \stdClass[] $accounts Accounts of this page.
+     * @param int $total Accounts found.
+     * @param string $search Current search.
+     * @param moodle_url $url Page the actions return to.
+     * @return string
+     */
+    public function linked_accounts(array $accounts, int $total, string $search, moodle_url $url): string {
+        $o = $this->output->heading(get_string('tabaccounts', 'auth_integracao'), 3, 'mt-4');
+        if (!$total && $search === '') {
+            return $o . html_writer::tag('p', s(get_string('accountsnone', 'auth_integracao')));
+        }
+        $o .= html_writer::start_tag('form', [
+            'method' => 'get',
+            'action' => $url->out_omit_querystring(),
+            'class' => 'auth-integracao-search d-flex gap-2 mb-3',
+            'role' => 'search',
+        ]);
+        $o .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'id', 'value' => $url->get_param('id')]);
+        $o .= html_writer::empty_tag('input', [
+            'type' => 'search',
+            'name' => 'search',
+            'value' => $search,
+            'class' => 'form-control flex-grow-1',
+            'placeholder' => get_string('accountssearch', 'auth_integracao'),
+            'aria-label' => get_string('accountssearch', 'auth_integracao'),
+        ]);
+        $o .= html_writer::tag('button', s(get_string('search')), ['type' => 'submit', 'class' => 'btn btn-secondary']);
+        $o .= html_writer::end_tag('form');
+        $o .= html_writer::tag('p', s(get_string('accountscount', 'auth_integracao', $total)), ['class' => 'text-muted']);
+        if (!$accounts) {
+            return $o;
+        }
+
+        $table = new html_table();
+        $table->caption = get_string('tabaccounts', 'auth_integracao');
+        $table->captionhide = true;
+        $table->attributes['class'] = 'generaltable auth-integracao-stack';
+        $table->head = [
+            get_string('accountsperson', 'auth_integracao'),
+            get_string('accountsstatus', 'auth_integracao'),
+            get_string('accountsconfirmed', 'auth_integracao'),
+            get_string('actions'),
+        ];
+        foreach ($accounts as $account) {
+            [$status, $class] = match (true) {
+                !empty($account->suspended) => ['accountslocal', 'text-bg-secondary'],
+                !empty($account->originsuspended) => ['accountsblocked', 'text-bg-danger'],
+                !empty($account->recheck) => ['accountsrecheck', 'text-bg-warning'],
+                default => ['accountsactive', 'text-bg-success'],
+            };
+            $name = s(fullname($account));
+            $profile = new moodle_url('/user/profile.php', ['id' => $account->userid]);
+            $table->data[] = [
+                html_writer::link($profile, $name, ['class' => 'fw-semibold'])
+                    . html_writer::div(s($account->email), 'small text-muted text-break'),
+                html_writer::span(s(get_string($status, 'auth_integracao')), 'badge ' . $class),
+                $account->statusconfirmed
+                    ? userdate($account->statusconfirmed, get_string('strftimedatetimeshort', 'langconfig'))
+                    : get_string('never'),
+                $this->account_action($url, 'unlink', (int) $account->id, 'btn-outline-danger', $name),
+            ];
+        }
+        self::label_cells($table);
+        return $o . html_writer::div(html_writer::table($table), 'table-responsive', [
+            'role' => 'region', 'aria-label' => $table->caption, 'tabindex' => '0',
+        ]);
     }
 
     /**
@@ -205,7 +450,9 @@ class renderer extends plugin_renderer_base {
         $o = '';
         // SECTION 1: Publishing data (when this Moodle acts as Origin).
         $o .= $this->output->heading(get_string('institutionalpublication', 'auth_integracao'), 3);
-        $o .= $this->steps('source', 3);
+        $paired = connection::is_published($link);
+        $invited = !empty($link->invitationhash) && ($link->invitationuntil ?? 0) > time();
+        $o .= $this->steps('source', [!empty($publication['cohorts']), $paired || $invited, $paired]);
         if (!$record->allowquery) {
             $o .= html_writer::tag('p', s(get_string('institutionaloff', 'auth_integracao')));
         } else {
@@ -248,7 +495,6 @@ class renderer extends plugin_renderer_base {
             $published = connection::is_published($link);
             $o .= html_writer::start_div('border-top pt-4 mt-4');
             $o .= $this->output->heading(get_string('institutionalpairinginvite', 'auth_integracao'), 4);
-            $o .= $this->pairing_badge($published);
             if ($published && !connection::is_profile_published($link)) {
                 $o .= $this->output->notification(
                     get_string('connectionrepairequired', 'auth_integracao'),
@@ -265,19 +511,7 @@ class renderer extends plugin_renderer_base {
             $o .= $form->render();
 
             if ($invitation !== null) {
-                $o .= $this->form_label(get_string('connectioncode', 'auth_integracao'), 'issued-connection-code');
-                $o .= html_writer::tag('textarea', s($invitation), [
-                    'id' => 'issued-connection-code',
-                    'class' => 'form-control font-monospace mb-2',
-                    'rows' => 3,
-                    'readonly' => 'readonly',
-                    'aria-describedby' => 'pairing-issued-help',
-                ]);
-                $o .= html_writer::tag(
-                    'p',
-                    s(get_string('connectioncodeinfo', 'auth_integracao')),
-                    ['id' => 'pairing-issued-help'],
-                );
+                $o .= $this->code_box('issued-connection-code', 'connectioncode', $invitation, 'connectioncodeinfo');
             }
             if ($published || !empty($link->invitationhash)) {
                 $o .= $this->begin_form('revoke', 'mt-3');
@@ -306,7 +540,6 @@ class renderer extends plugin_renderer_base {
         $requestcode = $p->requestcode;
         $o = '';
         $paired = !empty($link->remotetoken);
-        $o .= $this->pairing_badge($paired);
         if ($paired && empty($link->profileenabled)) {
             $o .= $this->output->notification(
                 get_string('connectionrepairequired', 'auth_integracao'),
@@ -333,19 +566,7 @@ class renderer extends plugin_renderer_base {
         $o .= $this->begin_form('request');
         $o .= $this->end_form('connectionrequestgenerate', 'btn btn-secondary');
         if ($requestcode !== null) {
-            $o .= $this->form_label(get_string('connectionrequestcode', 'auth_integracao'), 'generated-request-code');
-            $o .= html_writer::tag('textarea', s($requestcode), [
-                'id' => 'generated-request-code',
-                'class' => 'form-control font-monospace mb-2',
-                'rows' => 3,
-                'readonly' => 'readonly',
-                'aria-describedby' => 'pairing-generated-help',
-            ]);
-            $o .= html_writer::tag(
-                'p',
-                s(get_string('connectionrequestinfo', 'auth_integracao')),
-                ['id' => 'pairing-generated-help'],
-            );
+            $o .= $this->code_box('generated-request-code', 'connectionrequestcode', $requestcode, 'connectionrequestinfo');
         }
 
         // Step 3 on destination: Redeem invitation code from origin.
@@ -414,26 +635,20 @@ class renderer extends plugin_renderer_base {
                     s(implode(', ', $field['options'])),
                 ];
             }
-            $o .= html_writer::div(html_writer::table($table), 'table-responsive mb-3', [
-                'role' => 'region',
-                'aria-label' => $table->caption,
-                'tabindex' => '0',
-            ]);
+            $o .= html_writer::tag(
+                'details',
+                html_writer::tag('summary', s(get_string('cataloguecount', 'auth_integracao', count($catalogue))), [
+                    'class' => 'fw-semibold mb-2',
+                ])
+                . html_writer::div(html_writer::table($table), 'table-responsive', [
+                    'role' => 'region',
+                    'aria-label' => $table->caption,
+                    'tabindex' => '0',
+                ]),
+                ['class' => 'mb-3'],
+            );
         }
         return $o;
-    }
-
-    /**
-     * Renders the pairing state as a coloured badge with text.
-     *
-     * @param bool $paired Whether the pairing is complete.
-     * @return string
-     */
-    protected function pairing_badge(bool $paired): string {
-        return html_writer::tag('p', html_writer::span(
-            s(get_string($paired ? 'connectionpaired' : 'connectionunpaired', 'auth_integracao')),
-            'badge fs-6 ' . ($paired ? 'text-bg-success' : 'text-bg-warning'),
-        ));
     }
 
     /**

@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'auth_integracao';
-$plugin->version = 2026121403;
+$plugin->version = 2026122600;
 $plugin->requires = 2025041400;
 $plugin->supported = [500, 503];
 $plugin->maturity = MATURITY_RC;
-$plugin->release = '0.3.0';
+$plugin->release = '0.4.0';

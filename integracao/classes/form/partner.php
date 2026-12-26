@@ -52,6 +52,13 @@ class partner extends \moodleform {
         $form->setType('baseurl', PARAM_RAW_TRIMMED);
         $form->addRule('baseurl', get_string('required'), 'required', null, 'client');
 
+        if (!empty($this->_customdata['moveurl'])) {
+            $form->addElement('static', 'movehint', '', \html_writer::link(
+                $this->_customdata['moveurl'],
+                get_string('movelink', 'auth_integracao'),
+            ));
+        }
+
         $form->addElement('selectyesno', 'allowquery', get_string('allowquery', 'auth_integracao'));
         $form->addHelpButton('allowquery', 'allowquery', 'auth_integracao');
         $form->setDefault('allowquery', 0);

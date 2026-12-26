@@ -24,11 +24,15 @@
 
 use auth_integracao\form\limits;
 use auth_integracao\form\partner;
+use auth_integracao\form\partner_move;
 use auth_integracao\form\partner_test;
 use auth_integracao\local\connection;
+use auth_integracao\local\health;
 use auth_integracao\local\institutional_actions;
 use auth_integracao\local\institutional_client;
+use auth_integracao\local\linked_accounts;
 use auth_integracao\local\partner_origin;
+use auth_integracao\local\review;
 use auth_integracao\output\partner_tabs;
 
 require_once(__DIR__ . '/../../config.php');
@@ -36,6 +40,7 @@ require_once($CFG->libdir . '/adminlib.php');
 
 $edit = optional_param('edit', null, PARAM_INT);
 $test = optional_param('test', false, PARAM_BOOL);
+$move = optional_param('move', false, PARAM_BOOL);
 $delete = optional_param('delete', 0, PARAM_INT);
 $confirm = optional_param('confirm', false, PARAM_BOOL);
 $view = optional_param('view', '', PARAM_ALPHA);
@@ -47,6 +52,9 @@ if ($edit !== null) {
 }
 if ($test) {
     $params['test'] = 1;
+}
+if ($move) {
+    $params['move'] = 1;
 }
 if ($delete) {
     $params['delete'] = $delete;
@@ -154,13 +162,36 @@ if ($edit !== null) {
             echo html_writer::tag('p', get_string('testpartnerintro', 'auth_integracao'));
             $form->display();
         } else {
-            $json = json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
-            echo html_writer::tag('pre', s($json), [
-                'id' => 'auth-integracao-diagnostic',
-                'class' => 'border rounded p-3 text-wrap text-break',
-            ]);
+            echo $PAGE->get_renderer('auth_integracao')->diagnostic_report($report);
             echo $OUTPUT->single_button($testurl, get_string('testagain', 'auth_integracao'), 'get');
         }
+        echo $OUTPUT->footer();
+        exit;
+    }
+
+    if ($move && $edit) {
+        $partnerurl = new moodle_url($returnurl, ['edit' => $edit]);
+        $form = new partner_move(new moodle_url($partnerurl, ['move' => 1]), ['baseurl' => $record->baseurl]);
+        if ($form->is_cancelled()) {
+            redirect($partnerurl);
+        }
+        if ($data = $form->get_data()) {
+            connection::move_partner($edit, $data->newurl);
+            redirect(
+                new moodle_url('/auth/integracao/institutional.php', ['id' => $edit]),
+                get_string('movedone', 'auth_integracao'),
+                null,
+                \core\output\notification::NOTIFY_SUCCESS,
+            );
+        }
+        echo $OUTPUT->header();
+        echo html_writer::link($returnurl, get_string('backtopartners', 'auth_integracao'), ['class' => 'd-inline-block mb-3']);
+        echo $OUTPUT->heading(s($record->name), 2, 'text-break');
+        echo $rendertabs($edit, 'general');
+        echo $OUTPUT->heading(get_string('movelink', 'auth_integracao'), 3);
+        echo html_writer::tag('p', s(get_string('moveintro', 'auth_integracao')));
+        echo $OUTPUT->notification(get_string('movewarning', 'auth_integracao'), \core\output\notification::NOTIFY_WARNING);
+        $form->display();
         echo $OUTPUT->footer();
         exit;
     }
@@ -169,6 +200,7 @@ if ($edit !== null) {
     $form = new partner(new moodle_url($returnurl, ['edit' => $edit]), [
         'partnerid' => $edit,
         'originchoices' => $originchoices,
+        'moveurl' => $edit ? new moodle_url($returnurl, ['edit' => $edit, 'move' => 1]) : null,
     ]);
     $formdata = clone $record;
     if (!empty($record->originfieldid) && isset($record->originvalue)) {
@@ -213,7 +245,7 @@ if ($edit !== null) {
         } catch (moodle_exception $e) {
             if ($e->module === 'auth_integracao' && $e->errorcode === 'partnerurlhasusers') {
                 redirect(
-                    $returnurl,
+                    new moodle_url($returnurl, ['edit' => $edit, 'move' => 1]),
                     get_string('partnerurlhasusers', 'auth_integracao'),
                     null,
                     \core\output\notification::NOTIFY_ERROR,
@@ -274,6 +306,7 @@ if (!$records) {
     $columns = [
         get_string('partnername', 'auth_integracao'),
         get_string('partnerroles', 'auth_integracao'),
+        get_string('tabaccounts', 'auth_integracao'),
         get_string('actions'),
     ];
     $table->head = $columns;
@@ -282,6 +315,7 @@ if (!$records) {
         $cell->attributes['data-label'] = $columns[$column];
         return $cell;
     };
+    $dash = html_writer::span('—', 'text-muted');
     foreach ($records as $record) {
         $link = connection::get((int) $record->id);
         $roles = [];
@@ -300,6 +334,9 @@ if (!$records) {
                 'badge ' . ($paired ? 'text-bg-success' : 'text-bg-warning'),
             );
         }
+        if ($record->canquery && health::failures((int) $record->id) >= health::THRESHOLD) {
+            $badges[] = html_writer::span(s(get_string('statusfailing', 'auth_integracao')), 'badge text-bg-danger');
+        }
         if (!$badges) {
             $badges[] = html_writer::span(s(get_string('partnernorole', 'auth_integracao')), 'text-muted');
         }
@@ -317,6 +354,22 @@ if (!$records) {
                 get_string('testpartner', 'auth_integracao'),
             );
         }
+        $people = $dash;
+        if ($record->canquery) {
+            $accountsurl = new moodle_url('/auth/integracao/accounts.php', ['id' => $record->id]);
+            $people = html_writer::link(
+                $accountsurl,
+                get_string('accountscount', 'auth_integracao', linked_accounts::count((int) $record->id)),
+            );
+            $waiting = review::count((int) $record->id);
+            if ($waiting) {
+                $people .= html_writer::div(html_writer::link(
+                    $accountsurl,
+                    s(get_string('reviewcount', 'auth_integracao', $waiting)),
+                    ['class' => 'badge text-bg-warning'],
+                ), 'mt-1');
+            }
+        }
         if (!connection::has_linked_users((int) $record->id)) {
             $actions[] = html_writer::link(
                 new moodle_url($returnurl, ['delete' => $record->id]),
@@ -329,7 +382,8 @@ if (!$records) {
             $cell(0, html_writer::div(s($record->name), 'fw-semibold text-break')
                 . html_writer::div(s($record->baseurl), 'small text-muted text-break')),
             $cell(1, html_writer::div(implode(' ', $badges), 'd-flex flex-wrap gap-1')),
-            $cell(2, html_writer::alist($actions, ['class' => 'list-unstyled d-flex flex-wrap gap-3 mb-0'])),
+            $cell(2, $people),
+            $cell(3, html_writer::alist($actions, ['class' => 'list-unstyled d-flex flex-wrap gap-3 mb-0'])),
         ];
     }
     echo html_writer::div(html_writer::table($table), 'table-responsive', [

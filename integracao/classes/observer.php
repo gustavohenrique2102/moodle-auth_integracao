@@ -44,11 +44,18 @@ final class observer {
     }
 
     /**
-     * Drop a deleted user from the index.
+     * Drop a deleted user from the index and from the pending reviews.
      *
      * @param \core\event\user_deleted $event User deleted event.
      */
     public static function user_deleted(\core\event\user_deleted $event): void {
+        global $DB;
+
         identifier_index::forget_user((int) $event->objectid);
+        $DB->delete_records_select(
+            'auth_integracao_review',
+            'userid = :userid OR otheruserid = :otheruserid',
+            ['userid' => $event->objectid, 'otheruserid' => $event->objectid],
+        );
     }
 }

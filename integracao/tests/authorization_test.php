@@ -291,6 +291,7 @@ final class authorization_test extends \advanced_testcase {
 
         [, $serviceuserid, $cohort] = $this->create_origin_fixture();
         [, $otherserviceuserid] = $this->pair_origin([], (int) $cohort->id, 'https://another.example.test');
+        set_config('maxpending', 100, 'auth_integracao');
         $challenge = str_repeat('a', 64);
         $state = str_repeat('b', 64);
         $request = authorization::start($serviceuserid, $challenge, $state, []);

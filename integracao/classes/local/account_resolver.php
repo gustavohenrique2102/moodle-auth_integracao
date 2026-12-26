@@ -88,7 +88,7 @@ final class account_resolver {
                     'username' => 'partner_' . $legacykey, 'mnethostid' => $CFG->mnet_localhost_id, 'deleted' => 0,
                 ]);
             if (!$link && $user && $DB->record_exists('auth_integracao_identity', ['userid' => $user->id])) {
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+                throw new review_exception('otheroriginaccount', (int) $user->id);
             }
             $legacyaccount = (bool) $user;
         }
@@ -98,7 +98,7 @@ final class account_resolver {
         }
 
         if ($proofuserid !== null && (!$user || (int) $user->id !== $proofuserid || !$link || $legacyaccount)) {
-            throw new \moodle_exception('accountreview', 'auth_integracao');
+            throw new review_exception('otheroriginaccount', $proofuserid, $user ? (int) $user->id : null);
         }
 
         $conversion = false;
@@ -111,25 +111,33 @@ final class account_resolver {
             profile_mapping::mapped_candidates($profileconfig, $remoteprofile),
         ));
         if ($user) {
-            if (
-                array_diff($candidates, [(int) $user->id])
-                || ($confirmeduserid !== null && (int) $user->id !== $confirmeduserid)
-            ) {
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+            $others = array_diff($candidates, [(int) $user->id]);
+            if ($others || ($confirmeduserid !== null && (int) $user->id !== $confirmeduserid)) {
+                throw new review_exception('accountconflict', (int) $user->id, $others ? (int) reset($others) : $confirmeduserid);
+            }
+            if ($link && !empty($link->recheck) && !in_array((int) $user->id, $candidates, true)) {
+                // The origin moved to another address: its account numbers must still mean the same people.
+                throw new review_exception('movedmismatch', (int) $user->id);
             }
         } else if ($candidates) {
             if (count($candidates) !== 1) {
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+                $candidates = array_values($candidates);
+                throw new review_exception('severalaccounts', (int) $candidates[0], (int) $candidates[1]);
             }
             $user = $DB->get_record('user', ['id' => reset($candidates)], '*', MUST_EXIST);
+            if ($user->deleted || $user->suspended || !$user->confirmed || login_is_lockedout($user)) {
+                throw new review_exception('accountinactive', (int) $user->id);
+            }
             if (
                 !in_array($user->auth, ['manual', 'email', 'integracao'], true)
-                || is_siteadmin($user) || isguestuser($user) || $user->deleted || $user->suspended || !$user->confirmed
+                || is_siteadmin($user) || isguestuser($user)
                 || (int) $user->mnethostid !== (int) $CFG->mnet_localhost_id
-                || str_starts_with($user->username, 'integracao_service_') || login_is_lockedout($user)
-                || $DB->record_exists('auth_integracao_identity', ['userid' => $user->id, 'partnerid' => $partner->id])
+                || str_starts_with($user->username, 'integracao_service_')
             ) {
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+                throw new review_exception('authmethod', (int) $user->id);
+            }
+            if ($DB->record_exists('auth_integracao_identity', ['userid' => $user->id, 'partnerid' => $partner->id])) {
+                throw new review_exception('otheroriginaccount', (int) $user->id);
             }
             $conversion = $user->auth !== 'integracao';
             if ($confirmeduserid === null) {
@@ -137,10 +145,10 @@ final class account_resolver {
                 throw new \moodle_exception('localaccountconfirmationrequired', 'auth_integracao');
             }
             if ((int) $user->id !== $confirmeduserid) {
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+                throw new review_exception('accountconflict', (int) $user->id, $confirmeduserid);
             }
         } else if ($confirmeduserid !== null) {
-            throw new \moodle_exception('accountreview', 'auth_integracao');
+            throw new review_exception('other', $confirmeduserid);
         }
 
         if ($user) {
@@ -150,30 +158,29 @@ final class account_resolver {
             ]) : '';
             $normalisedstoredcpf = partner_login::normalise_identifier($storedcpf, partner_login::identifier_type($partner));
             if ($legacyaccount && (!$lockedcpf || $cpf === null || $cpf !== $normalisedstoredcpf)) {
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+                throw new review_exception('identifierchanged', (int) $user->id);
             }
             if ($user->suspended) {
                 if ($diagnostic !== null) {
                     $diagnostic['local_account'] = 'administratively_suspended';
                 }
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+                throw new review_exception('accountinactive', (int) $user->id);
             }
             if ($cpf === null && $normalisedstoredcpf !== null) {
                 // Origin does not collect CPF, reuse the verified CPF already stored on the local account.
                 $cpf = $normalisedstoredcpf;
             }
-            if (
-                ($user->auth !== 'integracao' && !$conversion)
-                || is_siteadmin($user)
-                || $user->deleted
-                || !$user->confirmed
-                || login_is_lockedout($user)
-                || ($cpf !== null && $normalisedstoredcpf !== null && $normalisedstoredcpf !== $cpf)
-            ) {
+            $reason = match (true) {
+                ($user->auth !== 'integracao' && !$conversion) || is_siteadmin($user) => 'authmethod',
+                $user->deleted || !$user->confirmed || login_is_lockedout($user) => 'accountinactive',
+                $cpf !== null && $normalisedstoredcpf !== null && $normalisedstoredcpf !== $cpf => 'identifierchanged',
+                default => null,
+            };
+            if ($reason !== null) {
                 if ($diagnostic !== null) {
                     $diagnostic['local_account'] = 'account_requires_review';
                 }
-                throw new \moodle_exception('accountreview', 'auth_integracao');
+                throw new review_exception($reason, (int) $user->id);
             }
         }
 
@@ -202,11 +209,12 @@ final class account_resolver {
         // Check email and username collisions before prompting for local fields or writing.
         $emailmatch = $DB->sql_equal('email', ':email', false);
         $emailparams = ['email' => $account->email, 'id' => $user->id ?? 0];
-        if ($DB->record_exists_select('user', "$emailmatch AND deleted = 0 AND id <> :id", $emailparams)) {
+        $other = self::first_user("$emailmatch AND deleted = 0 AND id <> :id", $emailparams);
+        if ($other) {
             if ($diagnostic !== null) {
                 $diagnostic['local_account'] = 'email_already_exists';
             }
-            throw new \moodle_exception('accountreview', 'auth_integracao');
+            throw self::conflict($user, $other);
         }
         $usernamefilter = 'mnethostid = :host AND username = :username AND id <> :userid';
         $usernameparams = [
@@ -214,11 +222,36 @@ final class account_resolver {
             'username' => $account->username,
             'userid' => $user->id ?? 0,
         ];
-        if ($DB->record_exists_select('user', $usernamefilter, $usernameparams)) {
+        $other = self::first_user($usernamefilter, $usernameparams);
+        if ($other) {
             if ($diagnostic !== null) {
                 $diagnostic['local_account'] = 'username_already_exists';
             }
-            throw new \moodle_exception('accountreview', 'auth_integracao');
+            throw self::conflict($user, $other);
         }
+    }
+
+    /**
+     * First account matching a condition.
+     *
+     * @param string $select SQL condition.
+     * @param array $params Condition parameters.
+     * @return int Account ID, or zero.
+     */
+    private static function first_user(string $select, array $params): int {
+        global $DB;
+
+        return (int) array_key_first($DB->get_records_select('user', $select, $params, 'id', 'id', 0, 1));
+    }
+
+    /**
+     * Refusal caused by another account that already uses the email, username or identifier.
+     *
+     * @param \stdClass|null $user Matched local user, if any.
+     * @param int $other Account already using the value.
+     * @return review_exception
+     */
+    public static function conflict(?\stdClass $user, int $other): review_exception {
+        return new review_exception('accountconflict', $user ? (int) $user->id : $other, $user ? $other : null);
     }
 }

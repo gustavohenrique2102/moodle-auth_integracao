@@ -17,18 +17,35 @@
 {{!
     @template auth_integracao/integration_status
 
-    Header of the institutional page with the two platform addresses.
+    Header of the institutional page: which platform people come from, which one they enter, and the pairing state.
 
     Example context (json):
     {
-        
-        "localurl": "https://destination.example",
-        "partnerurl": "https://source.example"
+        "source": {"name": "Institution A", "url": "https://source.example", "local": false},
+        "destination": {"name": "Institution B", "url": "https://destination.example", "local": true},
+        "paired": true
     }
 }}
-<dl class="row mx-0 mt-3 mb-4">
-    <dt class="col-sm-4">{{#str}}connectionlocalurl, auth_integracao{{/str}}</dt>
-    <dd class="col-sm-8 text-break">{{localurl}}</dd>
-    <dt class="col-sm-4">{{#str}}connectionpartnerurl, auth_integracao{{/str}}</dt>
-    <dd class="col-sm-8 text-break">{{partnerurl}}</dd>
-</dl>
+<div class="auth-integracao-flow mt-3 mb-4">
+    {{#source}}
+        <div class="auth-integracao-panel">
+            <div class="small text-muted">{{#str}}flowsource, auth_integracao{{/str}}</div>
+            <div class="fw-semibold text-break">{{name}}</div>
+            <div class="small text-break">{{url}}</div>
+            {{#local}}<div class="small fw-semibold mt-1">{{#str}}flowlocal, auth_integracao{{/str}}</div>{{/local}}
+        </div>
+    {{/source}}
+    <div class="auth-integracao-flow-state">
+        <span class="auth-integracao-flow-arrow" aria-hidden="true"></span>
+        {{#paired}}<span class="badge text-bg-success">{{#str}}connectionpaired, auth_integracao{{/str}}</span>{{/paired}}
+        {{^paired}}<span class="badge text-bg-warning">{{#str}}connectionunpaired, auth_integracao{{/str}}</span>{{/paired}}
+    </div>
+    {{#destination}}
+        <div class="auth-integracao-panel">
+            <div class="small text-muted">{{#str}}flowdestination, auth_integracao{{/str}}</div>
+            <div class="fw-semibold text-break">{{name}}</div>
+            <div class="small text-break">{{url}}</div>
+            {{#local}}<div class="small fw-semibold mt-1">{{#str}}flowlocal, auth_integracao{{/str}}</div>{{/local}}
+        </div>
+    {{/destination}}
+</div>

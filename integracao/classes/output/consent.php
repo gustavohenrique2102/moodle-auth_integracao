@@ -31,22 +31,37 @@ use templatable;
 class consent implements renderable, templatable {
     /** @var \stdClass Partner record. */
     private \stdClass $partner;
-    /** @var string[] Names of the shared data. */
+    /** @var array[] Names and values of the shared data. */
     private array $fields;
     /** @var moodle_url Authorise page URL. */
     private moodle_url $url;
     /** @var string Consent fingerprint. */
     private string $fingerprint;
+    /** @var string Full name of the signed-in account. */
+    private string $accountname;
+    /** @var string Email of the signed-in account. */
+    private string $accountemail;
 
     /**
      * Constructor.
      *
      * @param \stdClass $partner Partner record.
-     * @param string[] $fields Names of the shared data.
+     * @param array[] $fields Names and values of the shared data.
      * @param moodle_url $url Authorise page URL.
      * @param string $fingerprint Consent fingerprint.
+     * @param string $accountname Full name of the signed-in account.
+     * @param string $accountemail Email of the signed-in account.
      */
-    public function __construct(\stdClass $partner, array $fields, moodle_url $url, string $fingerprint) {
+    public function __construct(
+        \stdClass $partner,
+        array $fields,
+        moodle_url $url,
+        string $fingerprint,
+        string $accountname,
+        string $accountemail,
+    ) {
+        $this->accountname = $accountname;
+        $this->accountemail = $accountemail;
         $this->partner = $partner;
         $this->fields = $fields;
         $this->url = $url;
@@ -74,7 +89,17 @@ class consent implements renderable, templatable {
         return [
             'intro' => get_string('authorizeconsent', 'auth_integracao', s($this->partner->name)),
             'partnerurl' => $this->partner->baseurl,
-            'fields' => array_map(static fn(string $field): array => ['name' => $field], $this->fields),
+            'accountname' => $this->accountname,
+            'accountemail' => $this->accountemail,
+            'fields' => array_map(static fn(array $field): array => [
+                'name' => $field['name'],
+                'value' => \core_text::strlen($field['value']) > 200
+                    ? \core_text::substr($field['value'], 0, 200) . '…'
+                    : $field['value'],
+                'hasvalue' => trim($field['value']) !== '',
+            ], $this->fields),
+            'switchurl' => $this->url->out(false),
+            'sesskey' => sesskey(),
             'approve' => $output->render($approve),
             'decline' => $output->render($decline),
         ];

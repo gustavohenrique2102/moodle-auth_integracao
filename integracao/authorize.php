@@ -38,6 +38,12 @@ header("Content-Security-Policy: frame-ancestors 'none'", false);
 // The request outlives the sign-in only if the user actually reached this page.
 authorization::open($request);
 
+// A guest session cannot approve anything: offer the sign-in page instead of a refusal at the end.
+if (isguestuser()) {
+    $SESSION->wantsurl = $url->out(false);
+    redirect(get_login_url());
+}
+
 // Allow Moodle's normal authentication, policy and MFA checks to establish the user session.
 require_login(null, false);
 if (\core\session\manager::is_loggedinas()) {
@@ -48,6 +54,11 @@ if (data_submitted()) {
     $intent = required_param('intent', PARAM_ALPHA);
     if ($intent === 'decline') {
         redirect(authorization::decline($request));
+    }
+    if ($intent === 'switch') {
+        // The same request is kept, so the right person signs in and continues from here.
+        require_logout();
+        redirect($url);
     }
     if ($intent !== 'approve') {
         throw new moodle_exception('authorizerequestinvalid', 'auth_integracao');
@@ -62,24 +73,27 @@ if (data_submitted()) {
     }
 }
 
-$consent = authorization::consent_for_request($request);
-$partner = $consent['partner'];
-$fields = array_merge([
-    get_string('authorizeaccountid', 'auth_integracao'),
-    get_string('username'),
-    get_string('firstname'),
-    get_string('lastname'),
-    get_string('email'),
-], $consent['fields']);
+$consent = authorization::consent_for_request($request, (int) $USER->id);
+$fields = [
+    ['name' => get_string('fullname'), 'value' => fullname($USER)],
+    ['name' => get_string('email'), 'value' => $USER->email],
+    ['name' => get_string('username'), 'value' => $USER->username],
+    ['name' => get_string('authorizeaccountid', 'auth_integracao'), 'value' => (string) $USER->id],
+];
+foreach ($consent['fields'] as $index => $name) {
+    $fields[] = ['name' => $name, 'value' => $consent['values'][$index]];
+}
 $heading = get_string('authorizeheading', 'auth_integracao');
 $PAGE->set_title($heading);
 $PAGE->set_heading($heading);
 echo $OUTPUT->header();
 echo $OUTPUT->heading($heading, 2, 'mb-3');
 echo $PAGE->get_renderer('auth_integracao')->render_consent(new \auth_integracao\output\consent(
-    $partner,
+    $consent['partner'],
     $fields,
     $url,
     $consent['fingerprint'],
+    fullname($USER),
+    $USER->email,
 ));
 echo $OUTPUT->footer();

@@ -51,6 +51,7 @@ class provider implements
         'auth_integracao_field_state',
         'auth_integracao_last_origin',
         'auth_integracao_identindex',
+        'auth_integracao_review',
     ];
 
     /**
@@ -68,6 +69,8 @@ class provider implements
             'statuschecked' => 'privacy:metadata:identity:statuschecked',
             'statusproof' => 'privacy:metadata:identity:statusproof',
             'affiliationautodeclared' => 'privacy:metadata:identity:affiliationautodeclared',
+            'statusconfirmed' => 'privacy:metadata:identity:statusconfirmed',
+            'recheck' => 'privacy:metadata:identity:recheck',
         ], 'privacy:metadata:identity');
 
         $collection->add_database_table('auth_integracao_connection', [
@@ -109,6 +112,16 @@ class provider implements
             'hash' => 'privacy:metadata:identindex:hash',
         ], 'privacy:metadata:identindex');
 
+        $collection->add_database_table('auth_integracao_review', [
+            'userid' => 'privacy:metadata:review:userid',
+            'otheruserid' => 'privacy:metadata:review:otheruserid',
+            'partnerid' => 'privacy:metadata:identity:partnerid',
+            'originkey' => 'privacy:metadata:identity:originkey',
+            'reason' => 'privacy:metadata:review:reason',
+            'attempts' => 'privacy:metadata:review:attempts',
+            'timemodified' => 'privacy:metadata:review:timemodified',
+        ], 'privacy:metadata:review');
+
         $collection->add_subsystem_link('core_user', [], 'privacy:metadata:user');
 
         $collection->add_external_location_link('partner', [
@@ -140,6 +153,12 @@ class provider implements
                 ['contextlevel' => CONTEXT_USER, 'userid' => $userid],
             );
         }
+        $contextlist->add_from_sql(
+            'SELECT ctx.id FROM {context} ctx
+              WHERE ctx.contextlevel = :contextlevel AND ctx.instanceid = :userid
+                AND EXISTS (SELECT 1 FROM {auth_integracao_review} r WHERE r.otheruserid = ctx.instanceid)',
+            ['contextlevel' => CONTEXT_USER, 'userid' => $userid],
+        );
         $contextlist->add_from_sql(
             'SELECT ctx.id FROM {context} ctx
               WHERE ctx.contextlevel = :contextlevel AND ctx.instanceid = :userid
@@ -175,6 +194,11 @@ class provider implements
                 );
             }
             $userlist->add_from_sql(
+                'otheruserid',
+                'SELECT otheruserid FROM {auth_integracao_review} WHERE otheruserid = :userid',
+                ['userid' => $context->instanceid],
+            );
+            $userlist->add_from_sql(
                 'userid',
                 'SELECT userid FROM {auth_integracao_authorize} WHERE userid = :userid',
                 ['userid' => $context->instanceid],
@@ -206,7 +230,7 @@ class provider implements
                     'auth_integracao_identity',
                     ['userid' => $context->instanceid],
                     'id ASC',
-                    'id, userid, partnerid, originsuspended, statuschecked, affiliationautodeclared',
+                    'id, userid, partnerid, originsuspended, statuschecked, affiliationautodeclared, statusconfirmed, recheck',
                 );
                 if ($identities) {
                     foreach ($identities as $identity) {
@@ -246,6 +270,7 @@ class provider implements
                     );
                 }
                 self::export_profile_history($context);
+                self::export_reviews($context);
             }
         }
     }
@@ -309,6 +334,32 @@ class provider implements
     }
 
     /**
+     * Export the refused sign-ins that involve this account, without naming the other account.
+     *
+     * @param \context_user $context Approved personal context.
+     */
+    private static function export_reviews(\context_user $context): void {
+        global $DB;
+
+        $reviews = $DB->get_records_select(
+            'auth_integracao_review',
+            'userid = :userid OR otheruserid = :otheruserid',
+            ['userid' => $context->instanceid, 'otheruserid' => $context->instanceid],
+            'id ASC',
+            'id, partnerid, reason, attempts, timemodified',
+        );
+        if ($reviews) {
+            foreach ($reviews as $review) {
+                unset($review->id);
+            }
+            writer::with_context($context)->export_data(
+                [get_string('pluginname', 'auth_integracao'), get_string('privacy:metadata:review', 'auth_integracao')],
+                (object) ['reviews' => array_values($reviews)],
+            );
+        }
+    }
+
+    /**
      * Erase identity data and retire any technical association in the personal context.
      *
      * @param \context $context Context to erase.
@@ -339,6 +390,7 @@ class provider implements
                 foreach (self::PERSONAL_TABLES as $table) {
                     $DB->delete_records($table, ['userid' => $userid]);
                 }
+                $DB->delete_records('auth_integracao_review', ['otheruserid' => $userid]);
                 $DB->delete_records_select(
                     'auth_integracao_authorize',
                     'userid = :userid OR serviceuserid = :serviceuserid',

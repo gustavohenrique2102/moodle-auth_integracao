@@ -29,24 +29,29 @@ require_once($CFG->libdir . '/formslib.php');
  */
 class limits extends \moodleform {
     /** @var array<string, int> Setting name => default value. */
-    public const DEFAULTS = ['startlimitip' => 10, 'startlimitpartner' => 60, 'tokenlifetime' => 90];
+    public const DEFAULTS = \auth_integracao\local\settings::DEFAULTS;
 
     /** @var int Highest accepted number of sign-in starts in one window. */
     public const MAX_STARTS = 10000;
+
+    /** @var int Lowest accepted number of pending authorisations; fewer would refuse ordinary use. */
+    public const MIN_PENDING = 10;
+
+    /** @var int Longest accepted time without confirmation from the origin, in hours. */
+    public const MAX_UNCONFIRMED = 8760;
 
     /** @var int Highest accepted credential lifetime, in days. */
     public const MAX_LIFETIME = 3650;
 
     /**
-     * Current values of the three settings, with defaults applied.
+     * Current values of the settings, with defaults applied.
      *
      * @return array<string, int>
      */
     public static function current(): array {
         $values = [];
-        foreach (self::DEFAULTS as $name => $default) {
-            $stored = get_config('auth_integracao', $name);
-            $values[$name] = ($stored === false || $stored === null || $stored === '') ? $default : (int) $stored;
+        foreach (array_keys(self::DEFAULTS) as $name) {
+            $values[$name] = \auth_integracao\local\settings::get($name);
         }
         return $values;
     }
@@ -92,6 +97,16 @@ class limits extends \moodleform {
             if (!preg_match('/^\d+$/', $value) || (int) $value > self::MAX_STARTS) {
                 $errors[$name] = get_string('limitsrange', 'auth_integracao', self::MAX_STARTS);
             }
+        }
+        $pending = (string) ($data['maxpending'] ?? '');
+        if (!preg_match('/^\d+$/', $pending) || (int) $pending < self::MIN_PENDING || (int) $pending > self::MAX_STARTS) {
+            $errors['maxpending'] = get_string('maxpendingrange', 'auth_integracao', (object) [
+                'min' => self::MIN_PENDING, 'max' => self::MAX_STARTS,
+            ]);
+        }
+        $unconfirmed = (string) ($data['maxunconfirmed'] ?? '');
+        if (!preg_match('/^\d+$/', $unconfirmed) || (int) $unconfirmed > self::MAX_UNCONFIRMED) {
+            $errors['maxunconfirmed'] = get_string('maxunconfirmedrange', 'auth_integracao', self::MAX_UNCONFIRMED);
         }
         $lifetime = (string) ($data['tokenlifetime'] ?? '');
         $days = (int) $lifetime;

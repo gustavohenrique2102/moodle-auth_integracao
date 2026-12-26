@@ -31,6 +31,6 @@ class revoke_sessions extends \core\task\adhoc_task {
      */
     public function execute(): void {
         $data = $this->get_custom_data();
-        integration_sessions::revoke_integration((int) $data->partnerid, (int) $data->cutoff);
+        integration_sessions::revoke_integration((int) $data->partnerid, (int) $data->cutoff, (int) ($data->before ?? time()));
     }
 }

@@ -91,6 +91,7 @@ class mapping_store {
             }
             $link->fieldmapping = json_encode($mapping, JSON_THROW_ON_ERROR);
             connection::save($link);
+            \auth_integracao\event\mapping_updated::raise($partnerid);
 
             $previousfield = $partner->targetcpf ?? null;
             self::sync_partner_mapping($partner, $mapping);

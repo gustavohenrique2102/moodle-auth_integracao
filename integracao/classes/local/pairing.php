@@ -200,6 +200,7 @@ class pairing {
                     \context_system::instance(),
                 );
                 connection::save($link);
+                \auth_integracao\event\integration_paired::raise((int) $partner->id, ['role' => 'origin']);
                 $transaction->allow_commit();
                 return $token;
             } catch (\Throwable $error) {

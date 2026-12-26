@@ -96,12 +96,12 @@ final class institutional_page_test extends \advanced_testcase {
             static fn(\tabobject $tab): string => $tab->id,
             \auth_integracao\output\partner_tabs::tabs($record),
         );
-        $this->assertSame(['general', 'source', 'destination', 'test'], $tabids($record));
+        $this->assertSame(['general', 'source', 'destination', 'accounts', 'test'], $tabids($record));
         $this->assertSame('destination', institutional_actions::resolve_side($record, 'destination'));
         $this->assertSame('source', institutional_actions::resolve_side($record, 'bogus'));
 
         $record->allowquery = 0;
-        $this->assertSame(['general', 'destination', 'test'], $tabids($record));
+        $this->assertSame(['general', 'destination', 'accounts', 'test'], $tabids($record));
         $this->assertSame('destination', institutional_actions::resolve_side($record, 'source'));
 
         $record->allowquery = 1;
@@ -163,9 +163,11 @@ final class institutional_page_test extends \advanced_testcase {
         $partner = (object) ['name' => 'Inst <i>A</i>', 'baseurl' => 'https://partner.example.test'];
         $consent = new consent(
             $partner,
-            ['Username', 'Email <script>'],
+            [['name' => 'Username', 'value' => '0'], ['name' => 'Email <script>', 'value' => '']],
             new \moodle_url('/auth/integracao/authorize.php', ['request' => 'abc']),
             'fingerprint1',
+            'Alex <b>Smith</b>',
+            'alex@example.test',
         );
 
         $html = $PAGE->get_renderer('auth_integracao')->render_consent($consent);
@@ -175,6 +177,11 @@ final class institutional_page_test extends \advanced_testcase {
         $this->assertStringNotContainsString('<script>', $html);
         $this->assertStringContainsString('name="intent" value="approve"', $html);
         $this->assertStringContainsString('fingerprint1', $html);
+        $this->assertStringContainsString('Alex &lt;b&gt;Smith&lt;/b&gt;', $html);
+        $this->assertStringContainsString('alex@example.test', $html);
+        $this->assertStringContainsString('<dd>0</dd>', $html);
+        $this->assertStringContainsString(get_string('authorizeempty', 'auth_integracao'), $html);
+        $this->assertStringContainsString('name="intent" value="switch"', $html);
         $this->assertStringContainsString('name="intent" value="decline"', $html);
     }
 

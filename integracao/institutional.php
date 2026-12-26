@@ -45,6 +45,26 @@ $outcome = [];
 if (data_submitted()) {
     require_sesskey();
     $outcome['action'] = required_param('action', PARAM_ALPHA);
+    if (in_array($outcome['action'], ['revoke', 'disconnect'], true) && !optional_param('confirm', false, PARAM_BOOL)) {
+        // Both end the access of everyone who uses the partnership, so ask first.
+        $record = $DB->get_record('auth_integracao_partner', ['id' => $id], '*', MUST_EXIST);
+        $label = $outcome['action'] === 'revoke' ? 'connectionrevoke' : 'connectiondisconnect';
+        $backurl = new moodle_url('/auth/integracao/institutional.php', array_filter(['id' => $id, 'side' => $side]));
+        echo $OUTPUT->header();
+        echo $OUTPUT->heading(s($record->name), 2, 'text-break');
+        echo $OUTPUT->confirm(
+            get_string($label . 'confirm', 'auth_integracao', s($record->name)),
+            new \core\output\single_button(
+                new moodle_url($backurl, ['action' => $outcome['action'], 'confirm' => 1]),
+                get_string($label, 'auth_integracao'),
+                'post',
+                \core\output\single_button::BUTTON_DANGER,
+            ),
+            $backurl,
+        );
+        echo $OUTPUT->footer();
+        exit;
+    }
     try {
         $outcome += institutional_actions::run($id, $outcome['action'], $profiletarget);
         $success = institutional_actions::success_string($outcome['action']);

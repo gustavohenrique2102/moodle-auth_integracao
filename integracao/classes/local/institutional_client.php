@@ -366,15 +366,24 @@ class institutional_client {
      * @param \stdClass $partner Current integration.
      * @param string $credential Current encrypted credential.
      * @param string $proof Opaque proof issued with the profile.
-     * @return string Confirmed account status.
+     * @return string Confirmed account status, or 'refused' when the origin answered but no longer accepts this proof.
      */
     public function check_status(\stdClass $partner, string $credential, string $proof): string {
-        $response = $this->authorization_request(
-            (int) $partner->id,
-            $partner->baseurl,
-            partner_login::authorization_binding($partner, $credential),
-            ['wsfunction' => 'auth_integracao_status', 'statusproof' => $proof],
-        );
+        $transport = null;
+        try {
+            $response = $this->authorization_request(
+                (int) $partner->id,
+                $partner->baseurl,
+                partner_login::authorization_binding($partner, $credential),
+                ['wsfunction' => 'auth_integracao_status', 'statusproof' => $proof],
+                $transport,
+            );
+        } catch (\moodle_exception $error) {
+            if (($transport['http_status'] ?? 0) === 200 && ($transport['remote_error'] ?? '') === 'connectiondenied') {
+                return 'refused';
+            }
+            throw $error;
+        }
         $status = $response['status'] ?? null;
         if (!in_array($status, ['ok', 'suspended', 'not_in_cohort', 'unconfirmed', 'invalid_login', 'revoked'], true)) {
             throw new \moodle_exception('origininvalidresponse', 'auth_integracao');

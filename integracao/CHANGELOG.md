@@ -1,5 +1,17 @@
 # Histórico de alterações
 
+## 0.4.0 RC
+
+- Aplicativo Moodle: quando a origem bloqueia a pessoa ou a parceria é encerrada, o destino também remove o acesso pelo aplicativo. Quem usa somente o aplicativo passa a ser verificado. Tokens criados por administradores não são alterados.
+- Limites de entrada: os padrões passam a 300 inícios por endereço em cinco minutos e 600 por integração por minuto, para turmas atrás do mesmo endereço. O total de autorizações pendentes na origem passa de 100 para 1000 e pode ser configurado.
+- Contas vinculadas: nova aba com pesquisa, última confirmação, desvinculação e entradas recusadas com o motivo. Uma conta recriada na origem pode ser vinculada novamente.
+- Mudança de endereço do parceiro sem perder os vínculos. Na próxima entrada, a pessoa é conferida por e-mail ou identificador.
+- Autorização: a tela mostra a conta conectada, os valores que serão enviados e a opção de usar outra conta.
+- Verificação de situação: um comprovante recusado não interrompe mais a verificação das outras pessoas.
+- Tempo máximo sem confirmação: se a origem parar de responder, o acesso termina após 24 horas sem confirmação. O valor pode ser configurado; zero desativa.
+- Auditoria: novos eventos para pareamento, configuração, compartilhamento, entradas recusadas, contas e encerramento de acesso.
+- Telas: faixa de origem e destino, situação de cada etapa, botão de copiar códigos, confirmação antes de revogar ou desconectar, resultado de teste em linguagem simples e coluna de contas na lista.
+
 ## 0.3.0 RC
 
 - Rotação de credencial recuperável: se a resposta de uma rotação se perde, a Plataforma de destino pede de novo com a credencial anterior, o que só é aceito enquanto a nova nunca foi usada. Logo após guardar a nova credencial, o destino a usa uma vez, fechando essa janela.

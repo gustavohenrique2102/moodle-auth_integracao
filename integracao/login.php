@@ -22,6 +22,7 @@
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use auth_integracao\event\login_refused;
 use auth_integracao\form\complete_profile;
 use auth_integracao\form\login;
 use auth_integracao\local\connection;
@@ -30,10 +31,21 @@ use auth_integracao\local\institutional_client;
 use auth_integracao\local\last_origin;
 use auth_integracao\local\partner_login;
 use auth_integracao\local\rate_limiter;
+use auth_integracao\local\review_exception;
+use auth_integracao\local\settings;
 
 // phpcs:ignore moodle.Files.RequireLogin.Missing -- This page authenticates users before creating a session.
 require_once(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/login/lib.php');
+
+// Audit every refusal at the end of the flow; the reason is a fixed code, never a profile value.
+$refused = static function (int $partnerid, moodle_exception $error): void {
+    login_refused::raise($partnerid, [
+        'reason' => $error instanceof review_exception
+            ? $error->reason
+            : ($error->module === 'auth_integracao' ? $error->errorcode : 'unexpected'),
+    ], $error->userid ?? null);
+};
 
 $confirmaccount = optional_param('confirmaccount', false, PARAM_BOOL);
 $complete = optional_param('complete', false, PARAM_BOOL);
@@ -113,6 +125,7 @@ if ($confirmaccount) {
                 $SESSION->auth_integracao_pending = $pending;
                 redirect(new moodle_url('/auth/integracao/login.php', ['complete' => 1]));
             }
+            $refused((int) $confirmation['partnerid'], $error);
             throw $error;
         }
         // The former local sign-in method no longer governs the converted account.
@@ -185,7 +198,13 @@ if ($code !== null || $state !== null) {
             $SESSION->auth_integracao_pending = $pending;
             redirect(new moodle_url('/auth/integracao/login.php', ['complete' => 1]));
         }
-        $publicerrors = ['authorizationexpired', 'originsuspended', 'originnotincohort'];
+        $refused((int) $flow['partnerid'], $error);
+        $publicerrors = [
+            'accountreview', 'authorizationexpired', 'originidentifierinvalid', 'originsuspended', 'originnotincohort',
+        ];
+        if ($reason === 'origincpfmissing') {
+            $reason = 'originidentifierinvalid';
+        }
         $SESSION->auth_integracao_loginerror = in_array($reason, $publicerrors, true) ? $reason : 'partnerloginfailed';
         redirect(new moodle_url('/auth/integracao/login.php'));
     }
@@ -230,6 +249,7 @@ if ($complete) {
             $reason = $error->module === 'auth_integracao' ? $error->errorcode : 'unexpected';
             // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Keep details out of browser debugging output.
             error_log("[auth_integracao] Local completion failed: $reason");
+            $refused((int) $pending['partnerid'], $error);
             if (in_array($reason, ['invalidlocalcpf', 'invalidlocalaffiliation', 'accountreview', 'mappinginvalid'], true)) {
                 $completionerror = get_string($reason, 'auth_integracao');
             } else {
@@ -279,8 +299,8 @@ if ($data = $form->get_data()) {
     }
     $SESSION->auth_integracao_next_start = $now + 2;
     if (
-        !rate_limiter::hit('start_ip', getremoteaddr() ?: 'unknown', rate_limiter::configured('startlimitip', 10), 5 * MINSECS)
-        || !rate_limiter::hit('start_partner', (string) $partnerid, rate_limiter::configured('startlimitpartner', 60), MINSECS)
+        !rate_limiter::hit('start_ip', getremoteaddr() ?: 'unknown', settings::get('startlimitip'), 5 * MINSECS)
+        || !rate_limiter::hit('start_partner', (string) $partnerid, settings::get('startlimitpartner'), MINSECS)
     ) {
         $SESSION->auth_integracao_loginerror = 'startratelimited';
         redirect($PAGE->url);

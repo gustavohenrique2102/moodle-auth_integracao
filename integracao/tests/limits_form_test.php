@@ -33,7 +33,13 @@ final class limits_form_test extends \advanced_testcase {
      */
     public function test_defaults(): void {
         $this->resetAfterTest();
-        $this->assertSame(['startlimitip' => 10, 'startlimitpartner' => 60, 'tokenlifetime' => 90], limits::current());
+        $this->assertSame([
+            'startlimitip' => 300,
+            'startlimitpartner' => 600,
+            'maxpending' => 1000,
+            'maxunconfirmed' => 24,
+            'tokenlifetime' => 90,
+        ], limits::current());
     }
 
     /**
@@ -41,8 +47,20 @@ final class limits_form_test extends \advanced_testcase {
      */
     public function test_save_and_read_back(): void {
         $this->resetAfterTest();
-        limits::save((object) ['startlimitip' => '0', 'startlimitpartner' => '25', 'tokenlifetime' => '120']);
-        $this->assertSame(['startlimitip' => 0, 'startlimitpartner' => 25, 'tokenlifetime' => 120], limits::current());
+        limits::save((object) [
+            'startlimitip' => '0',
+            'startlimitpartner' => '25',
+            'maxpending' => '50',
+            'maxunconfirmed' => '0',
+            'tokenlifetime' => '120',
+        ]);
+        $this->assertSame([
+            'startlimitip' => 0,
+            'startlimitpartner' => 25,
+            'maxpending' => 50,
+            'maxunconfirmed' => 0,
+            'tokenlifetime' => 120,
+        ], limits::current());
         $this->assertSame('120', get_config('auth_integracao', 'tokenlifetime'));
     }
 
@@ -53,13 +71,20 @@ final class limits_form_test extends \advanced_testcase {
         $this->resetAfterTest();
         $form = new limits();
         $errors = static fn(array $data): array => array_keys($form->validation($data + [
-            'startlimitip' => '10', 'startlimitpartner' => '60', 'tokenlifetime' => '90',
+            'startlimitip' => '10',
+            'startlimitpartner' => '60',
+            'maxpending' => '100',
+            'maxunconfirmed' => '24',
+            'tokenlifetime' => '90',
         ], []));
         $this->assertSame([], $errors([]));
         $this->assertSame([], $errors(['startlimitip' => '0', 'tokenlifetime' => '-1']));
         $this->assertSame([], $errors(['tokenlifetime' => '3650']));
         $this->assertSame(['startlimitip'], $errors(['startlimitip' => '-5']));
         $this->assertSame(['startlimitpartner'], $errors(['startlimitpartner' => '10001']));
+        $this->assertSame([], $errors(['maxunconfirmed' => '0']));
+        $this->assertSame(['maxpending'], $errors(['maxpending' => '9']));
+        $this->assertSame(['maxunconfirmed'], $errors(['maxunconfirmed' => '8761']));
         $this->assertSame(['tokenlifetime'], $errors(['tokenlifetime' => '30']));
         $this->assertSame(['tokenlifetime'], $errors(['tokenlifetime' => '0']));
         $this->assertSame(['tokenlifetime'], $errors(['tokenlifetime' => '-7']));

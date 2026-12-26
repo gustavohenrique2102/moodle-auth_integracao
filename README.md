@@ -9,7 +9,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gustavohenrique2102/moodle-auth_integracao/badge)](https://scorecard.dev/viewer/?uri=github.com/gustavohenrique2102/moodle-auth_integracao)
 [![Licença GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue)](LICENSE)
 
-**Versão 0.3.0 RC** · [English](integracao/README.en.md)
+**Versão 0.4.0 RC** · [English](integracao/README.en.md)
 
 Plugin de autenticação que permite a uma pessoa entrar em um Moodle parceiro **com a conta que ela já tem no Moodle da própria instituição**, sem criar nova senha e sem que a senha saia da instituição de origem.
 

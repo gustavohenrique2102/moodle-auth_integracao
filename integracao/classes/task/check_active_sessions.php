@@ -24,6 +24,7 @@
 
 namespace auth_integracao\task;
 
+use auth_integracao\local\app_access;
 use auth_integracao\local\health;
 use auth_integracao\local\integration_sessions;
 use auth_integracao\local\institutional_client;
@@ -36,7 +37,7 @@ use auth_integracao\local\institutional_client;
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class check_active_sessions extends \core\task\scheduled_task {
-    /** @var int Identities verified per run; the task runs every minute. */
+    /** @var int Identities verified per run. */
     private const BATCH = 250;
 
     /** @var int Seconds one run may spend on remote checks. */
@@ -57,6 +58,8 @@ class check_active_sessions extends \core\task\scheduled_task {
     public function execute(): void {
         global $DB;
         $now = time();
+        // An app left unused needs no check; one used since the last check is verified at most once an hour.
+        $recent = 'AND (t.lastaccess > i.statuschecked OR t.timecreated > i.statuschecked)';
         $identities = $DB->get_records_sql(
             'SELECT i.id, i.partnerid, i.statusproof, c.remotetoken
                FROM {auth_integracao_identity} i
@@ -64,22 +67,31 @@ class check_active_sessions extends \core\task\scheduled_task {
                JOIN {auth_integracao_connection} c ON c.partnerid = i.partnerid
               WHERE p.canquery = 1 AND c.profileenabled = 1 AND c.remotetoken IS NOT NULL
                 AND i.statusproof IS NOT NULL AND i.statuschecked <= :due
-                AND EXISTS (SELECT 1 FROM {auth_integracao_session} s WHERE s.identityid = i.id)
+                AND (
+                    EXISTS (SELECT 1 FROM {auth_integracao_session} s WHERE s.identityid = i.id)
+                    OR (i.statuschecked <= :appdue AND ' . app_access::condition($recent) . ')
+                )
            ORDER BY i.statuschecked, i.id',
-            ['due' => $now - 5 * MINSECS],
+            ['due' => $now - 5 * MINSECS, 'appdue' => $now - HOURSECS],
             0,
             self::BATCH,
         );
         $client = new institutional_client();
         $unreachable = [];
+        $answered = [];
+        $refused = [];
         foreach ($identities as $identity) {
             // A slow origin must not hold the cron: stop after the time budget and retry the rest next run.
             if (time() - $now >= self::TIME_BUDGET) {
                 break;
             }
             $id = (int) $identity->id;
+            if (!integration_sessions::has_active($id) && !app_access::exists($id)) {
+                continue;
+            }
             // After a failure, leave the other identities of that origin for the next run.
-            if (isset($unreachable[(int) $identity->partnerid]) || !integration_sessions::has_active($id)) {
+            if (isset($unreachable[(int) $identity->partnerid])) {
+                integration_sessions::end_unconfirmed($id);
                 continue;
             }
             $partner = $DB->get_record('auth_integracao_partner', ['id' => $identity->partnerid]);
@@ -93,7 +105,13 @@ class check_active_sessions extends \core\task\scheduled_task {
                     $identity->remotetoken,
                     \core\encryption::decrypt($identity->statusproof),
                 );
-                health::record((int) $partner->id, true);
+                if ($status === 'refused') {
+                    // Only this proof is stale, for example after a new pairing; the origin itself is answering.
+                    $refused[(int) $partner->id] = true;
+                    integration_sessions::end_unconfirmed($id);
+                    continue;
+                }
+                $answered[(int) $partner->id] = true;
                 if ($status === 'revoked') {
                     \auth_integracao\local\connection::disconnect((int) $partner->id, $identity->remotetoken);
                 } else {
@@ -101,9 +119,13 @@ class check_active_sessions extends \core\task\scheduled_task {
                 }
             } catch (\moodle_exception $error) {
                 $unreachable[(int) $partner->id] = true;
-                health::record((int) $partner->id, false);
+                integration_sessions::end_unconfirmed($id);
                 mtrace(get_string('taskcheckstatusunavailable', 'auth_integracao'));
             }
+        }
+        // One result per origin and run: failing to reach it wins, then any valid answer, then refusals alone.
+        foreach (array_keys($unreachable + $answered + $refused) as $partnerid) {
+            health::record($partnerid, !isset($unreachable[$partnerid]) && isset($answered[$partnerid]));
         }
     }
 }

@@ -17,6 +17,7 @@
 namespace auth_integracao\output;
 
 use auth_integracao\local\institutional_actions;
+use auth_integracao\local\review;
 use moodle_url;
 use tabobject;
 
@@ -46,6 +47,12 @@ final class partner_tabs {
             );
         }
         if (!empty($record->canquery)) {
+            $waiting = review::count($id);
+            $tabs[] = new tabobject(
+                'accounts',
+                new moodle_url('/auth/integracao/accounts.php', ['id' => $id]),
+                get_string('tabaccounts', 'auth_integracao') . ($waiting ? " ($waiting)" : ''),
+            );
             $tabs[] = new tabobject(
                 'test',
                 new moodle_url($partners, ['edit' => $id, 'test' => 1]),

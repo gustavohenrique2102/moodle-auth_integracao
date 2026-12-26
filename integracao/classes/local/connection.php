@@ -135,6 +135,7 @@ class connection {
                 self::forget_remote($link);
             }
             if ($urlchanged) {
+                $DB->set_field('auth_integracao_partner', 'identityurl', null, ['id' => $record->id]);
                 $link->publication = null;
                 $link->fieldmapping = null;
             }
@@ -144,7 +145,56 @@ class connection {
         if (empty($record->canquery)) {
             integration_sessions::revoke_integration($partnerid, $cutoff);
         }
+        \auth_integracao\event\integration_saved::raise($partnerid);
         return $partnerid;
+    }
+
+    /**
+     * Change the address of a partner that moved, keeping its linked accounts, publication and mapping.
+     *
+     * Credentials and sessions end, because they were issued to the previous address. Each account is matched again at
+     * its next sign-in, in case the new address is not the same Moodle.
+     *
+     * @param int $partnerid Local partner record.
+     * @param string $baseurl New address.
+     */
+    public static function move_partner(int $partnerid, string $baseurl): void {
+        $baseurl = partner::normalise_base_url($baseurl);
+        if ($baseurl === null) {
+            throw new \moodle_exception('invalidbaseurl', 'auth_integracao');
+        }
+        $cutoff = self::locked(function () use ($partnerid, $baseurl): ?int {
+            global $DB;
+
+            $partner = $DB->get_record('auth_integracao_partner', ['id' => $partnerid], '*', MUST_EXIST);
+            if ($partner->baseurl === $baseurl) {
+                return null;
+            }
+            if ($DB->record_exists('auth_integracao_partner', ['baseurl' => $baseurl])) {
+                throw new \moodle_exception('duplicateurl', 'auth_integracao');
+            }
+            $DB->update_record('auth_integracao_partner', (object) [
+                'id' => $partnerid,
+                'baseurl' => $baseurl,
+                'identityurl' => $partner->identityurl ?: $partner->baseurl,
+            ]);
+            $cutoff = integration_sessions::queue_integration_revocation($partnerid);
+            $DB->execute(
+                'UPDATE {auth_integracao_identity} SET recheck = 1, statusproof = NULL WHERE partnerid = :partnerid',
+                ['partnerid' => $partnerid],
+            );
+            $link = self::get($partnerid);
+            if (isset($link->id)) {
+                credentials::revoke_credentials($link);
+                self::forget_remote($link);
+                self::save($link);
+            }
+            \auth_integracao\event\integration_moved::raise($partnerid);
+            return $cutoff;
+        });
+        if ($cutoff !== null) {
+            integration_sessions::revoke_integration($partnerid, $cutoff);
+        }
     }
 
     /**
@@ -172,6 +222,7 @@ class connection {
             }
             $DB->delete_records('auth_integracao_field_state', ['partnerid' => $partnerid]);
             $DB->delete_records('auth_integracao_last_origin', ['partnerid' => $partnerid]);
+            $DB->delete_records('auth_integracao_review', ['partnerid' => $partnerid]);
             health::forget($partnerid);
             $link = self::get($partnerid);
             if (isset($link->id)) {
@@ -187,6 +238,7 @@ class connection {
                 }
             }
             $DB->delete_records('auth_integracao_partner', ['id' => $partner->id]);
+            \auth_integracao\event\integration_deleted::raise($partnerid);
         });
     }
 
@@ -257,6 +309,7 @@ class connection {
                 $link->serviceuserid = credentials::prepare_service_user((int) ($link->serviceuserid ?? 0));
             }
             self::save($link);
+            \auth_integracao\event\publication_updated::raise($partnerid, ['fields' => $fields, 'cohorts' => $cohorts]);
         });
     }
 
@@ -402,6 +455,7 @@ class connection {
                 credentials::retire_profile_credential($link);
                 credentials::revoke_credentials($link);
                 self::save($link);
+                \auth_integracao\event\integration_revoked::create(['other' => ['integrationid' => $partnerid]])->trigger();
             }
         });
     }
@@ -456,6 +510,7 @@ class connection {
             $link->remotetoken = \core\encryption::encrypt($token);
             $link->profileenabled = (int) $profileenabled;
             self::save($link);
+            \auth_integracao\event\integration_paired::raise($partnerid, ['role' => 'destination']);
         });
     }
 

@@ -237,7 +237,8 @@ class partner_login {
         if (!is_int($subject) || $subject <= 0) {
             throw new \moodle_exception('origininvalidresponse', 'auth_integracao');
         }
-        $origin = $partnerid . ':' . $partner->baseurl;
+        // Links survive a change of address because they stay bound to the address of the first pairing.
+        $origin = $partnerid . ':' . (($partner->identityurl ?? null) ?: $partner->baseurl);
         $originkey = hash('sha256', 'auth_integracao:subject:v1:' . $origin . ':' . $subject);
         $legacykey = hash('sha256', $origin . ':' . $originuser);
 
@@ -339,6 +340,9 @@ class partner_login {
                     $pending['binding'] = $binding;
                     $pending['confirmeduserid'] = $confirmeduserid;
                 }
+                if ($diagnostic === null) {
+                    review::record($partnerid, $originkey, $error);
+                }
                 throw $error;
             }
         } finally {
@@ -425,6 +429,9 @@ class partner_login {
                 completion: $completion,
                 statusproof: $state['statusproof'] ?? null,
             );
+        } catch (review_exception $error) {
+            review::record($partnerid, $state['originkey'], $error);
+            throw $error;
         } finally {
             $lock->release();
         }
@@ -629,7 +636,7 @@ class partner_login {
             if ($diagnostic !== null) {
                 $diagnostic['local_account'] = 'cpf_already_exists';
             }
-            throw new \moodle_exception('accountreview', 'auth_integracao');
+            throw account_resolver::conflict($excludeuserid ? (object) ['id' => $excludeuserid] : null, $owner);
         }
     }
 }

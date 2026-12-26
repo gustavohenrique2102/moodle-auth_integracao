@@ -139,12 +139,14 @@ final class account_writer {
 
             $encryptedproof = $statusproof === null ? null : \core\encryption::encrypt($statusproof);
             if (!$link) {
+                \auth_integracao\event\account_linked::raise((int) $partner->id, [], (int) $account->id);
                 $DB->insert_record('auth_integracao_identity', (object) [
                     'userid' => $account->id,
                     'partnerid' => $partner->id,
                     'originkey' => $originkey,
                     'statusproof' => $encryptedproof,
                     'statuschecked' => time(),
+                    'statusconfirmed' => time(),
                     'originsuspended' => 0,
                     'affiliationautodeclared' => (int) ($affiliationdeclared ?? false),
                 ]);
@@ -153,6 +155,8 @@ final class account_writer {
                 $link->originkey = $originkey;
                 $link->statusproof = $encryptedproof;
                 $link->statuschecked = time();
+                $link->statusconfirmed = time();
+                $link->recheck = 0;
                 $link->originsuspended = 0;
                 if ($affiliationdeclared !== null) {
                     $link->affiliationautodeclared = (int) $affiliationdeclared;
@@ -160,6 +164,7 @@ final class account_writer {
                 $DB->update_record('auth_integracao_identity', $link);
             }
 
+            review::settle((int) $partner->id, $originkey);
             if ($provenance) {
                 profile_provenance::record((int) $account->id, (int) $partner->id, $provenance);
             }

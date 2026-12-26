@@ -1,5 +1,17 @@
 # Upgrading
 
+## 0.3.x to 0.4.0
+
+Back up the database, then update the plugin files and run the Moodle upgrade. Pairings, linked accounts and mappings are kept. The two platforms can be updated at different times.
+
+| Change | Upgrade notes |
+| --- | --- |
+| Sign-in limits | Defaults are now 300 starts per IP address in 5 minutes and 600 per integration per minute. Stored values equal to the former defaults (10 and 60) are replaced; other values are kept. The source accepts up to 1000 pending authorisations per integration instead of 100. |
+| Longest access without confirmation | New setting, 24 hours by default. When the source fails to answer, sessions and app access opened through it end once the last confirmation is older than this. Set zero to keep the former behaviour. |
+| Moodle app | Withdrawing access now also removes the app tokens and login keys of accounts that use this authentication method, when the partner is the one they last used. Tokens created by an administrator are kept. |
+| Linked accounts | New tab to search and unlink accounts and to resolve refused sign-ins. |
+| Partner address | Use **Change the address of this platform** when a partner moves. Pair the platforms again afterwards. |
+
 ## 0.2.x to 0.3.0
 
 Back up the database, then update the plugin files and run the Moodle upgrade. The upgrade creates the new tables and columns, rebuilds the identifier index and keeps existing integrations working without manual changes. After the upgrade, run cron so the new tasks register.

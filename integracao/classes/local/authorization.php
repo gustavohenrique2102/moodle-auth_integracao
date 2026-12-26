@@ -35,9 +35,6 @@ class authorization {
     /** @var string Pending profile authorization table. */
     private const TABLE = 'auth_integracao_authorize';
 
-    /** @var int Maximum number of unexpired authorizations per integration. */
-    private const MAX_PENDING_PER_INTEGRATION = 100;
-
     /** @var int Seconds an unopened request stays pending, so abandoned starts free their slot quickly. */
     private const UNOPENED_TTL = 2 * MINSECS;
 
@@ -81,7 +78,7 @@ class authorization {
                 'partnerid = :partnerid AND expiresat > :now',
                 ['partnerid' => $partner->id, 'now' => $now],
             );
-            if ($pending >= self::MAX_PENDING_PER_INTEGRATION) {
+            if ($pending >= settings::get('maxpending')) {
                 throw new \moodle_exception('authorizationlimit', 'auth_integracao');
             }
             $request = bin2hex(random_bytes(32));
@@ -104,14 +101,21 @@ class authorization {
      * Describe exactly which optional fields the user will be asked to share.
      *
      * @param string $request Pending opaque request.
-     * @return array Configured partner, field labels and the consent fingerprint.
+     * @param int|null $userid Signed-in origin account, to show that person the values about to be shared.
+     * @return array Configured partner, field labels, values in the same order and the consent fingerprint.
      */
-    public static function consent_for_request(string $request): array {
-        return self::with_request($request, static function ($grant, $partner, $publication): array {
+    public static function consent_for_request(string $request, ?int $userid = null): array {
+        return self::with_request($request, static function ($grant, $partner, $publication) use ($userid): array {
             $fields = self::grant_fields($grant, $publication);
+            $values = [];
+            if ($userid !== null) {
+                $shared = array_column(self::profile($userid, array_column($fields, 'shortname', 'id'))[1], 'value', 'shortname');
+                $values = array_map(static fn(array $field): string => (string) $shared[$field['shortname']], $fields);
+            }
             return [
                 'partner' => $partner,
                 'fields' => array_column($fields, 'label'),
+                'values' => array_values($values),
                 'fingerprint' => self::consent_fingerprint($partner, $fields),
             ];
         });
@@ -235,42 +239,7 @@ class authorization {
             }
 
             $fields = array_column(self::grant_fields($grant, $publication), 'shortname', 'id');
-            $native = [];
-            foreach ($fields as $fieldid => $shortname) {
-                if ($fieldid < 0) {
-                    $native[$fieldid] = field_catalogue::native_name($fieldid);
-                }
-            }
-            $custom = array_diff_key($fields, $native);
-            $basic = ['id', 'username', 'firstname', 'lastname', 'email', 'auth'];
-            $columns = implode(',', array_merge($basic, array_values($native)));
-            $user = $DB->get_record('user', ['id' => $grant->userid], $columns, MUST_EXIST);
-            $customfields = [];
-            if ($custom) {
-                $definitions = $DB->get_records_list('user_info_field', 'id', array_keys($custom), '', 'id, locked');
-                [$insql, $params] = $DB->get_in_or_equal(array_keys($custom), SQL_PARAMS_NAMED, 'field');
-                $values = $DB->get_records_select(
-                    'user_info_data',
-                    "userid = :userid AND fieldid $insql",
-                    ['userid' => $grant->userid] + $params,
-                    '',
-                    'fieldid, data',
-                );
-                foreach ($custom as $fieldid => $shortname) {
-                    $customfields[] = [
-                        'shortname' => $shortname,
-                        'value' => $values[$fieldid]->data ?? '',
-                        'locked' => !empty($definitions[$fieldid]->locked),
-                    ];
-                }
-            }
-            foreach ($native as $fieldid => $column) {
-                $customfields[] = [
-                    'shortname' => $fields[$fieldid],
-                    'value' => (string) ($user->{$column} ?? ''),
-                    'locked' => field_catalogue::native_value_locked($fieldid, $user->auth),
-                ];
-            }
+            [$user, $customfields] = self::profile((int) $grant->userid, $fields);
             $result = [
                 'status' => 'ok',
                 'subject' => (int) $user->id,
@@ -290,8 +259,60 @@ class authorization {
                     'userid' => (int) $user->id,
                 ], JSON_THROW_ON_ERROR));
             }
+            \auth_integracao\event\profile_shared::raise((int) $partner->id, [
+                'fields' => array_merge(['username', 'firstname', 'lastname', 'email'], array_values($fields)),
+            ], (int) $user->id);
             return $result;
         });
+    }
+
+    /**
+     * Read the basic profile and the authorised fields of an origin account.
+     *
+     * @param int $userid Origin account.
+     * @param string[] $fields Authorised short names keyed by field ID.
+     * @return array{0: \stdClass, 1: array} Account and field values.
+     */
+    private static function profile(int $userid, array $fields): array {
+        global $DB;
+
+        $native = [];
+        foreach ($fields as $fieldid => $shortname) {
+            if ($fieldid < 0) {
+                $native[$fieldid] = field_catalogue::native_name($fieldid);
+            }
+        }
+        $custom = array_diff_key($fields, $native);
+        $basic = ['id', 'username', 'firstname', 'lastname', 'email', 'auth'];
+        $columns = implode(',', array_merge($basic, array_values($native)));
+        $user = $DB->get_record('user', ['id' => $userid], $columns, MUST_EXIST);
+        $customfields = [];
+        if ($custom) {
+            $definitions = $DB->get_records_list('user_info_field', 'id', array_keys($custom), '', 'id, locked');
+            [$insql, $params] = $DB->get_in_or_equal(array_keys($custom), SQL_PARAMS_NAMED, 'field');
+            $values = $DB->get_records_select(
+                'user_info_data',
+                "userid = :userid AND fieldid $insql",
+                ['userid' => $userid] + $params,
+                '',
+                'fieldid, data',
+            );
+            foreach ($custom as $fieldid => $shortname) {
+                $customfields[] = [
+                    'shortname' => $shortname,
+                    'value' => $values[$fieldid]->data ?? '',
+                    'locked' => !empty($definitions[$fieldid]->locked),
+                ];
+            }
+        }
+        foreach ($native as $fieldid => $column) {
+            $customfields[] = [
+                'shortname' => $fields[$fieldid],
+                'value' => (string) ($user->{$column} ?? ''),
+                'locked' => field_catalogue::native_value_locked($fieldid, $user->auth),
+            ];
+        }
+        return [$user, $customfields];
     }
 
     /**

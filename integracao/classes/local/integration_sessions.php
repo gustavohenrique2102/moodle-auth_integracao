@@ -84,6 +84,7 @@ class integration_sessions {
             } else if ((int) $record->identityid !== $identityid) {
                 throw new \moodle_exception('authorizationexpired', 'auth_integracao');
             }
+            $DB->set_field('auth_integracao_identity', 'statusconfirmed', time(), ['id' => $identityid]);
             $SESSION->auth_integracao_identityid = $identityid;
         } finally {
             $lock->release();
@@ -97,7 +98,9 @@ class integration_sessions {
      * @return int Number of sessions terminated.
      */
     public static function revoke_identity(int $identityid): int {
-        return self::revoke('i.id', $identityid);
+        $count = self::revoke('i.id', $identityid);
+        app_access::revoke('i.id', $identityid, time());
+        return $count;
     }
 
     /**
@@ -105,10 +108,12 @@ class integration_sessions {
      *
      * @param int $partnerid Revoked integration.
      * @param int|null $cutoff Newer tracked sessions are outside the revocation.
+     * @param int|null $before App tokens created later are outside the revocation; now by default.
      * @return int Number of sessions terminated.
      */
-    public static function revoke_integration(int $partnerid, ?int $cutoff = null): int {
+    public static function revoke_integration(int $partnerid, ?int $cutoff = null, ?int $before = null): int {
         $count = self::revoke('i.partnerid', $partnerid, $cutoff);
+        app_access::revoke('i.partnerid', $partnerid, $before ?? time());
         if ($count > 0) {
             \auth_integracao\event\sessions_revoked::create(['other' => [
                 'integrationid' => $partnerid,
@@ -132,9 +137,13 @@ class integration_sessions {
               WHERE i.partnerid = :partnerid',
             ['partnerid' => $partnerid],
         );
-        if ($cutoff > 0) {
+        $hasapp = $DB->record_exists_sql(
+            'SELECT 1 FROM {auth_integracao_identity} i WHERE i.partnerid = :partnerid AND ' . app_access::condition(),
+            ['partnerid' => $partnerid],
+        );
+        if ($cutoff > 0 || $hasapp) {
             $task = new \auth_integracao\task\revoke_sessions();
-            $task->set_custom_data(['partnerid' => $partnerid, 'cutoff' => $cutoff]);
+            $task->set_custom_data(['partnerid' => $partnerid, 'cutoff' => $cutoff, 'before' => time()]);
             \core\task\manager::queue_adhoc_task($task, true);
         }
         return $cutoff;
@@ -199,14 +208,61 @@ class integration_sessions {
             ) {
                 return false;
             }
-            $DB->update_record('auth_integracao_identity', (object) [
-                'id' => $identityid,
-                'originsuspended' => (int) ($status !== 'ok'),
-                'statuschecked' => time(),
-            ]);
+            $update = ['id' => $identityid, 'originsuspended' => (int) ($status !== 'ok'), 'statuschecked' => time()];
+            if ($status === 'ok') {
+                $update['statusconfirmed'] = time();
+            }
+            $DB->update_record('auth_integracao_identity', (object) $update);
             if ($status !== 'ok') {
                 self::revoke_identity($identityid);
+                \auth_integracao\event\access_withdrawn::raise($partnerid, ['reason' => $status], (int) $identity->userid);
             }
+            return true;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * End the access of an identity that the origin has not confirmed within the configured time.
+     *
+     * Call it only after a check of this identity, or of its origin, has just failed.
+     *
+     * @param int $identityid Local identity.
+     * @return bool Whether the access was ended.
+     */
+    public static function end_unconfirmed(int $identityid): bool {
+        global $DB;
+
+        $hours = settings::get('maxunconfirmed');
+        if ($hours <= 0) {
+            return false;
+        }
+        $lock = lock_config::get_lock_factory('auth_integracao')->get_lock('accounts', 5);
+        if (!$lock) {
+            throw new \moodle_exception('locktimeout');
+        }
+        try {
+            // Read under the lock: the person may have signed in again meanwhile.
+            $identity = $DB->get_record('auth_integracao_identity', ['id' => $identityid]);
+            if (!$identity) {
+                return false;
+            }
+            // A sign-in is a confirmation too; this also covers sessions started before the time was recorded.
+            $confirmed = max((int) $identity->statusconfirmed, (int) $DB->get_field(
+                self::TABLE,
+                'MAX(timecreated)',
+                ['identityid' => $identityid],
+            ));
+            if ($confirmed === 0 || $confirmed > time() - $hours * HOURSECS) {
+                return false;
+            }
+            self::revoke_identity($identityid);
+            \auth_integracao\event\access_withdrawn::raise(
+                (int) $identity->partnerid,
+                ['reason' => 'unconfirmed_origin'],
+                (int) $identity->userid,
+            );
             return true;
         } finally {
             $lock->release();

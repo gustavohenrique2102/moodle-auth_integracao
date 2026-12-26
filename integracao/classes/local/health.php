@@ -99,7 +99,10 @@ final class health {
      * @param int $fails Consecutive failures.
      */
     private static function notify_admins(int $partnerid, int $fails): void {
-        $a = (object) ['id' => $partnerid, 'fails' => $fails];
+        global $DB;
+
+        $name = $DB->get_field('auth_integracao_partner', 'name', ['id' => $partnerid]) ?: $partnerid;
+        $a = (object) ['name' => format_string($name, true, ['context' => \context_system::instance()]), 'fails' => $fails];
         foreach (get_admins() as $admin) {
             $subject = get_string_manager()->get_string('healthsubject', 'auth_integracao', $a, $admin->lang);
             $body = get_string_manager()->get_string('healthbody', 'auth_integracao', $a, $admin->lang);

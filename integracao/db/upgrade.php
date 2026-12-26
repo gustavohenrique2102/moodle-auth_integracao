@@ -430,5 +430,55 @@ function xmldb_auth_integracao_upgrade($oldversion): bool {
         upgrade_plugin_savepoint(true, 2026121400, 'auth', 'integracao');
     }
 
+    if ($oldversion < 2026122600) {
+        $dbman = $DB->get_manager();
+        $partner = new xmldb_table('auth_integracao_partner');
+        $identityurl = new xmldb_field('identityurl', XMLDB_TYPE_CHAR, '255', null, null, null, null, 'originvalue');
+        if (!$dbman->field_exists($partner, $identityurl)) {
+            $dbman->add_field($partner, $identityurl);
+        }
+        $identity = new xmldb_table('auth_integracao_identity');
+        $fields = [
+            new xmldb_field(
+                'statusconfirmed',
+                XMLDB_TYPE_INTEGER,
+                '10',
+                null,
+                XMLDB_NOTNULL,
+                null,
+                '0',
+                'affiliationautodeclared',
+            ),
+            new xmldb_field('recheck', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'statusconfirmed'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($identity, $field)) {
+                $dbman->add_field($identity, $field);
+            }
+        }
+        // Count the time without confirmation from the upgrade, so nobody is signed out because of it.
+        $DB->set_field('auth_integracao_identity', 'statusconfirmed', time(), ['statusconfirmed' => 0]);
+
+        $review = new xmldb_table('auth_integracao_review');
+        $review->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $review->add_field('partnerid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $review->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $review->add_field('otheruserid', XMLDB_TYPE_INTEGER, '10', null, null, null, null);
+        $review->add_field('originkey', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $review->add_field('reason', XMLDB_TYPE_CHAR, '30', null, XMLDB_NOTNULL, null, null);
+        $review->add_field('attempts', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '1');
+        $review->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $review->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $review->add_key('userid', XMLDB_KEY_FOREIGN, ['userid'], 'user', ['id']);
+        $review->add_key('otheruserid', XMLDB_KEY_FOREIGN, ['otheruserid'], 'user', ['id']);
+        $review->add_index('partnerorigin', XMLDB_INDEX_UNIQUE, ['partnerid', 'originkey']);
+        $review->add_index('timemodified', XMLDB_INDEX_NOTUNIQUE, ['timemodified']);
+        if (!$dbman->table_exists($review)) {
+            $dbman->create_table($review);
+        }
+        \auth_integracao\local\settings::release_former_limits();
+        upgrade_plugin_savepoint(true, 2026122600, 'auth', 'integracao');
+    }
+
     return true;
 }

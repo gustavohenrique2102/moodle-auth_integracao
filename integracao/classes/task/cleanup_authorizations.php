@@ -48,5 +48,6 @@ class cleanup_authorizations extends \core\task\scheduled_task {
      */
     public function execute(): void {
         authorization::cleanup_expired();
+        \auth_integracao\local\review::cleanup();
     }
 }

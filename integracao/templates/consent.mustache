@@ -23,23 +23,37 @@
     {
         "intro": "Institution A requests access to your data.",
         "partnerurl": "https://destination.example",
-        "fields": [{"name": "Username"}, {"name": "Email address"}],
+        "accountname": "Alex Smith",
+        "accountemail": "alex@example.com",
+        "switchurl": "https://source.example/auth/integracao/authorize.php?request=abc",
+        "sesskey": "abc123",
+        "fields": [{"name": "Username", "value": "alex", "hasvalue": true}, {"name": "Department", "value": "", "hasvalue": false}],
         "approve": "<button type=\"submit\">Continue</button>",
         "decline": "<button type=\"submit\">Cancel</button>"
     }
 }}
-<p class="text-break">{{{intro}}}</p>
-<dl class="mb-4">
-    <dt>{{#str}}connectionpartnerurl, auth_integracao{{/str}}</dt>
-    <dd class="text-break">{{partnerurl}}</dd>
-</dl>
+<section class="auth-integracao-panel mb-3" aria-labelledby="auth-integracao-account">
+    <h3 class="h6 text-muted mb-1" id="auth-integracao-account">{{#str}}authorizeaccount, auth_integracao{{/str}}</h3>
+    <p class="fs-5 fw-semibold text-break mb-0">{{accountname}}</p>
+    <p class="text-break mb-2">{{accountemail}}</p>
+    <form method="post" action="{{switchurl}}">
+        <input type="hidden" name="sesskey" value="{{sesskey}}">
+        <input type="hidden" name="intent" value="switch">
+        <button type="submit" class="btn btn-link p-0">{{#str}}authorizeswitch, auth_integracao{{/str}}</button>
+    </form>
+</section>
+<p class="text-break mb-1">{{{intro}}}</p>
+<p class="text-break text-muted">{{partnerurl}}</p>
 <h3 class="h5">{{#str}}authorizefields, auth_integracao{{/str}}</h3>
-<ul class="mb-4 text-break">
+<dl class="auth-integracao-values mb-3 text-break">
     {{#fields}}
-        <li>{{name}}</li>
+        <div>
+            <dt>{{name}}</dt>
+            <dd>{{#hasvalue}}{{value}}{{/hasvalue}}{{^hasvalue}}<span class="text-muted">{{#str}}authorizeempty, auth_integracao{{/str}}</span>{{/hasvalue}}</dd>
+        </div>
     {{/fields}}
-</ul>
-<p>{{#str}}authorizestatuschecks, auth_integracao{{/str}}</p>
+</dl>
+<p class="small text-muted">{{#str}}authorizestatuschecks, auth_integracao{{/str}}</p>
 <div class="d-flex flex-wrap gap-2">
     {{{approve}}}
     {{{decline}}}
